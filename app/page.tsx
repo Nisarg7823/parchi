@@ -79,7 +79,7 @@ export default function Page() {
 
   useEffect(() => {
     const cur = load<Visit | null>("current", null);
-    if (cur) { vr.current = cur; setV(cur); }
+    if (cur && !cur.approvedAt) { vr.current = cur; setV(cur); } // a finished slip is in Past visits; a new session starts blank
     setLast(load("last", undefined) ?? undefined); setVisits(load("visits", [])); setHead(load("head", BLANK_HEAD)); setHabits(load("habits", {})); setSets(load("sets", [])); setNormals(load("normals", NORMALS)); setSpoken(load<Spoken>("spoken", "unknown"));
     setReady(true);
     fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => {});
@@ -267,6 +267,8 @@ export default function Page() {
   const fresh = (x: Visit = blankVisit(), l?: Visit) => { run.current++; pcm.current.clear(); setClips([]); setMissed({ state: "idle", items: [] }); setNote(""); setBusy(""); setActive(""); setByHand(false); setPaperNote(""); setSwapId(""); setLeft(null); setTab("slip"); update(() => x); lr.current = l; setLast(l); scrollTo({ top: 0 }); };
   const sample = (i: number) => { const s = SAMPLES[i]; fresh({ ...blankVisit(), transcript: s.text, patient: { ...blankVisit().patient, ...s.patient } }, s.last ? SAMPLE_LAST() : undefined); write(); };
   /** Go to exactly the thing that is wrong: its own button, or the box for a blank. */
+  /** The logo goes home: a finished or empty visit just resets; one in progress can be brought back with Undo. */
+  const home = () => { if (working) return; setPanel(""); if (!v.approvedAt && !empty) undoable("Went back to the start"); fresh(); };
   const jump = (f: Flag) => {
     setTab("slip"); setActive(f.target);
     setTimeout(() => {
@@ -338,7 +340,7 @@ export default function Page() {
   return (
     <>
       <header className="top noprint">
-        <span className="mark">Parchi</span>
+        <button className="mark" aria-label="Parchi, home" onClick={home}>Parchi</button>
         <nav>
           <button onClick={() => setPanel("history")}>Past visits</button>
           <button onClick={() => setPanel("letterhead")}>Letterhead</button>

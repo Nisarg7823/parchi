@@ -347,3 +347,4 @@ mark,q{background:var(--hi)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .approvewrap{z-index:3}
 .mini input.f{min-width:180px}.mini .split{width:210px}.split select{padding-right:2px}
+.top button.mark{padding:0 8px;min-height:44px;font-size:22px;font-weight:700;color:var(--green);margin-left:-8px}.top button.mark:hover{background:var(--greenbg)}
