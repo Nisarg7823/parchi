@@ -1,5 +1,5 @@
-import "@fontsource-variable/anek-latin/index.css"; import "@fontsource-variable/anek-devanagari/index.css"; import "@fontsource-variable/anek-gujarati/index.css";
-import "@fontsource-variable/anek-tamil/index.css"; import "@fontsource-variable/anek-telugu/index.css"; import "@fontsource-variable/anek-bangla/index.css"; import "@fontsource-variable/anek-kannada/index.css";
+import "@fontsource-variable/noto-sans/index.css"; import "@fontsource-variable/noto-sans-devanagari/index.css"; import "@fontsource-variable/noto-sans-gujarati/index.css";
+import "@fontsource-variable/noto-sans-tamil/index.css"; import "@fontsource-variable/noto-sans-telugu/index.css"; import "@fontsource-variable/noto-sans-bengali/index.css"; import "@fontsource-variable/noto-sans-kannada/index.css";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 export const metadata: Metadata = { title: "Parchi: OPD scribe", description: "Record the visit. Check the slip. Print it." };
