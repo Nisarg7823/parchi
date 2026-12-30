@@ -1,0 +1,79 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { SAMPLES } from "@/lib/samples";
+import { locate } from "@/lib/text";
+import { needs } from "@/lib/unsaid";
+import { Mic } from "./Icons";
+export type Clip = { id: string; state: "wait" | "busy" | "failed"; secs: number };
+
+function useFile(onUpload: (f: File) => void) {
+  const file = useRef<HTMLInputElement>(null);
+  return { open: () => file.current?.click(), input: <input ref={file} type="file" accept="audio/*,video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); e.target.value = ""; }} /> };
+}
+
+/** First screen: one thing to do. */
+export function Start(p: { transcript: string; note: string; health: { write: boolean }; patient: React.ReactNode; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onUpload: (f: File) => void; onSample: (i: number) => void; onHand: () => void }) {
+  const f = useFile(p.onUpload);
+  return (
+    <main className="start">
+      <h1>Record the visit. Check the slip. Print.</h1>
+      {p.patient}
+      {!p.health.write && <p className="note">The AI isn't set up on this site yet. You can still fill the slip by hand.</p>}
+      {p.note && <p className="note" role="alert">{p.note}</p>}
+      <button className="rec" onClick={p.onStart}><Mic size={34} /><span>Record</span></button>
+      <p className="ask">Ask first: "Main likhne ke liye record kar raha hoon, theek hai?" This app doesn't keep the audio.</p>
+      <div className="typed">
+        <textarea aria-label="What was said" rows={p.transcript ? 7 : 2} placeholder="Or type or paste what was said, in any language" value={p.transcript} onChange={(e) => p.onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) p.onWrite(); }} />
+        <div className="typedacts">{p.transcript.trim() ? <button className="go" onClick={p.onWrite}>Write the slip</button> : <><button className="link" onClick={f.open}>Upload a recording</button><button className="link" onClick={p.onHand}>Fill the slip by hand</button></>}</div>
+        {f.input}
+      </div>
+      {!p.transcript && <section className="samples"><h2>Try a sample visit</h2><div>{SAMPLES.map((s, i) => <button key={s.title} onClick={() => p.onSample(i)}><b>{s.title}</b><span>{s.tests}</span></button>)}</div></section>}
+    </main>
+  );
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/** While recording: the words, and what hasn't been said yet. */
+export function Live(p: { transcript: string; paused: boolean; level: number; waiting: boolean; note: string; onStop: () => void; onPause: () => void }) {
+  const [secs, setSecs] = useState(0), [wave, setWave] = useState<number[]>(() => Array(56).fill(0)), box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (p.paused) return; const t = setInterval(() => setSecs((s) => s + 1), 1000); return () => clearInterval(t); }, [p.paused]);
+  const lv = useRef(0); lv.current = p.level;
+  useEffect(() => { if (p.paused) return; const t = setInterval(() => setWave((w) => [...w.slice(1), lv.current]), 90); return () => clearInterval(t); }, [p.paused]);
+  useEffect(() => { box.current?.scrollTo({ top: 1e6 }); }, [p.transcript]);
+  const list = useMemo(() => needs(p.transcript), [p.transcript]);
+  return (
+    <main className="live">
+      <h1 className="sr">Recording</h1>
+      <div className="livehead"><span className="clock" role="timer">{clock(secs)}</span><span className="wave" aria-hidden>{wave.map((l, i) => <i key={i} style={{ height: `${Math.min(100, 6 + Math.sqrt(l) * 210)}%` }} />)}</span></div>
+      <div className="liveacts"><button className="rec on" onClick={p.onStop}><i aria-hidden />Stop and write</button><button className="plain" onClick={p.onPause}>{p.paused ? "Resume" : "Pause"}</button></div>
+      {p.note && <p className="note" role="alert">{p.note}</p>}
+      <div className="livebody">
+        <div className="words" ref={box} aria-live="polite">{p.transcript || <span className="soft">{p.paused ? "Paused" : "Speak normally, in any mix of languages. Words appear after each pause."}</span>}{p.waiting && <span className="soft"> …</span>}</div>
+        <aside><h2>Before the patient leaves</h2><ul>{list.map((n) => <li key={n.label} className={n.done ? "done" : ""}><i aria-hidden />{n.label}<span className="sr">{n.done ? ", said" : ", not said yet"}</span></li>)}</ul></aside>
+      </div>
+    </main>
+  );
+}
+
+/** Beside the slip: where every line came from. */
+export function Talk(p: { transcript: string; quote: string; busy: string; clips: Clip[]; note: string; draftMs?: number; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onRetry: () => void }) {
+  const [edit, setEdit] = useState(false), mark = useRef<HTMLElement>(null);
+  useEffect(() => { setEdit(false); }, [p.draftMs]);
+  useEffect(() => { const m = mark.current, b = m?.parentElement; if (m && b) b.scrollTop = m.offsetTop - b.clientHeight / 2; }, [p.quote]);
+  const at = p.quote ? locate(p.quote, p.transcript) : null;
+  return (
+    <section className="talk" aria-label="Conversation">
+      <div className="talkhead"><h2>What was said</h2><button className="recsmall" onClick={p.onStart} disabled={!!p.busy}><Mic size={17} />{p.transcript ? "Record more" : "Record"}</button></div>
+      {p.busy && <p className="working" role="status"><i aria-hidden />{p.busy}…</p>}
+      {p.note && <p className="note" role="alert">{p.note}{p.clips.some((c) => c.state === "failed") && <button onClick={p.onRetry} disabled={!!p.busy}>Retry the recording</button>}</p>}
+      {edit || !p.transcript ? <textarea aria-label="What was said" rows={8} placeholder="Type or paste what was said" value={p.transcript} onChange={(e) => p.onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) p.onWrite(); }} />
+        : <div className="words" tabIndex={0} aria-label="What was said">{at ? <>{p.transcript.slice(0, at.start)}<mark ref={mark}>{p.transcript.slice(at.start, at.end)}</mark>{p.transcript.slice(at.end)}</> : p.transcript}</div>}
+      <div className="talkacts">
+        {p.transcript.trim() && <button className="link" onClick={p.onWrite} disabled={!!p.busy}>Write again</button>}
+        {!edit && p.transcript && <button className="link" onClick={() => setEdit(true)}>Correct the words</button>}
+      </div>
+      {!p.busy && p.transcript && <p className="help">Tap any line on the slip to see the words it came from.{p.draftMs ? ` Written in ${(p.draftMs / 1000).toFixed(1)} seconds.` : ""}</p>}
+    </section>
+  );
+}

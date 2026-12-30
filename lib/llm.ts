@@ -1,0 +1,139 @@
+import "server-only";
+
+export class AiError extends Error { constructor(public code: "no_key" | "quota" | "timeout" | "failed", msg: string) { super(msg); } }
+
+const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models";
+// 3.8 Flash has been slow since late November 2026, worst with a response schema, so 3.6 goes first.
+const models = () => (process.env.GEMINI_MODEL_ORDER || "gemini-3.6-flash,gemini-3.8-flash,gemini-3.5-flash-lite").split(",").map((s) => s.trim()).filter(Boolean);
+const gBase = () => process.env.GEMINI_BASE_URL || GEMINI;
+
+async function post(url: string, headers: Record<string, string>, body: BodyInit, ms: number, cancel?: AbortSignal) {
+  try {
+    const r = await fetch(url, { method: "POST", headers, body, signal: cancel ? AbortSignal.any([cancel, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms) });
+    return { status: r.status, text: await r.text() };
+  } catch (e) {
+    return { status: (e as Error).name === "TimeoutError" ? 408 : 0, text: String(e) };
+  }
+}
+
+/** Models that were slow or down a moment ago go to the back of the queue. */
+const slowUntil = new Map<string, number>();
+const rest = (m: string) => slowUntil.set(m, Date.now() + 180_000);
+type Try<T> = { name: string; run: (cancel: AbortSignal) => Promise<T> };
+/** Start one; if it fails, or hasn't answered after a few seconds, start the next beside it. First good answer wins. */
+export function race<T>(all: Try<T>[], wait: number): Promise<{ out: T; by: string }> {
+  const now = Date.now(), late = (t: Try<T>) => Number((slowUntil.get(t.name) || 0) > now);
+  const queue = [...all].sort((a, b) => late(a) - late(b));
+  return new Promise((ok, bad) => {
+    const stops = new Map<string, AbortController>(); let over = false, live = 0, timer: ReturnType<typeof setTimeout> | undefined, err: unknown;
+    const next = () => {
+      clearTimeout(timer);
+      const t = queue.shift();
+      if (!t) { if (!live) { over = true; bad(err); } return; }
+      const c = new AbortController(), at = Date.now(); stops.set(t.name, c); live++;
+      if (queue.length) timer = setTimeout(next, wait);
+      t.run(c.signal).then((out) => {
+        if (over) return;
+        over = true; clearTimeout(timer); stops.delete(t.name);
+        stops.forEach((x, n) => { rest(n); x.abort(); }); // the ones still thinking were too slow
+        console.log(`${t.name} answered in ${((Date.now() - at) / 1000).toFixed(1)} s`);
+        ok({ out, by: t.name });
+      }, (e) => {
+        if (over) return;
+        live--; stops.delete(t.name); rest(t.name);
+        if (!(err instanceof AiError && err.code === "quota")) err = e;
+        next();
+      });
+    };
+    next();
+  });
+}
+
+// The API has more than one accepted way to ask for JSON. Try the documented one, then plainer ones, and remember what worked.
+const shapeFor = new Map<string, number>();
+const SHAPES: ((schema: object) => object)[] = [
+  (schema) => ({ responseFormat: { text: { mimeType: "application/json", schema } }, thinkingConfig: { thinkingLevel: "low" } }),
+  (schema) => ({ responseMimeType: "application/json", responseJsonSchema: schema, thinkingConfig: { thinkingLevel: "low" } }),
+  () => ({ responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" } }),
+  () => ({ responseMimeType: "application/json" }),
+];
+
+async function gemini(model: string, system: string, parts: object[], schema: object | null, ms: number, cancel?: AbortSignal): Promise<string> {
+  let last = { status: 0, text: "" };
+  for (let s = schema ? shapeFor.get(model) ?? (model.includes("3.8") ? 2 : 0) : SHAPES.length - 1; s < SHAPES.length; s++) {
+    const sys = schema ? `${system}\n\nJSON schema:\n${JSON.stringify(schema)}` : system;
+    last = await post(`${gBase()}/${model}:generateContent`, { "x-goog-api-key": process.env.GEMINI_API_KEY!, "content-type": "application/json" },
+      JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], ...(schema ? { generationConfig: SHAPES[s](schema) } : {}) }), ms, cancel);
+    if (last.status === 200) {
+      if (schema) shapeFor.set(model, s);
+      const out = (JSON.parse(last.text).candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || "").join("");
+      if (!out) throw new AiError("failed", "Empty reply");
+      return out;
+    }
+    if (last.status !== 400) break; // only a rejected request shape is worth another shape
+  }
+  if (!cancel?.aborted) console.error(model, last.status, last.text.slice(0, 300));
+  throw new AiError(last.status === 429 ? "quota" : last.status === 408 ? "timeout" : "failed", `${model} ${last.status}`);
+}
+
+async function groq(system: string, user: string, schema: object, ms: number, cancel?: AbortSignal): Promise<string> {
+  const r = await post(process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1/chat/completions", { authorization: `Bearer ${process.env.GROQ_API_KEY}`, "content-type": "application/json" },
+    JSON.stringify({ model: "openai/gpt-oss-120b", messages: [{ role: "system", content: system }, { role: "user", content: user }], response_format: { type: "json_schema", json_schema: { name: "note", strict: true, schema } } }), ms, cancel);
+  if (r.status === 200) return JSON.parse(r.text).choices[0].message.content;
+  console.error("groq", r.status, r.text.slice(0, 300));
+  throw new AiError(r.status === 429 ? "quota" : "failed", `groq ${r.status}`);
+}
+
+const parse = <T,>(s: string): T => JSON.parse(s.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, ""));
+
+export async function askJson<T>(system: string, user: string, schema: object): Promise<{ out: T; by: string }> {
+  const tries: Try<T>[] = [];
+  if (process.env.GEMINI_API_KEY) for (const m of models()) tries.push({ name: m, run: async (c) => parse<T>(await gemini(m, system, [{ text: user }], schema, 30_000, c)) });
+  if (process.env.GROQ_API_KEY) tries.splice(Math.min(1, tries.length), 0, { name: "groq", run: async (c) => parse<T>(await groq(system, user, schema, 20_000, c)) });
+  if (!tries.length) throw new AiError("no_key", "No key");
+  try { return await race(tries, 6000); } catch (e) { throw e instanceof AiError ? e : new AiError("failed", String(e)); }
+}
+
+export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: string[]): Promise<{ text: string; by: string }> {
+  const { SARVAM_API_KEY: sk, GEMINI_API_KEY: gk } = process.env;
+  if (!sk && !gk) throw new AiError("no_key", "No key");
+  let err: unknown;
+  if (sk) {
+    for (const terms of keyterms.length ? [keyterms, []] : [[]]) {
+      const f = new FormData();
+      f.append("file", new Blob([wav], { type: "audio/wav" }), "clip.wav");
+      f.append("model", "saaras:v4");
+      f.append("mode", "codemix");
+      terms.forEach((k) => f.append("keyterms", k));
+      const r = await post(process.env.SARVAM_BASE_URL || "https://api.sarvam.ai/speech-to-text", { "api-subscription-key": sk }, f, 20_000);
+      if (r.status === 200) return { text: String(JSON.parse(r.text).transcript || "").trim(), by: "sarvam" };
+      console.error("sarvam", r.status, r.text.slice(0, 300));
+      err = new AiError(r.status === 429 ? "quota" : r.status === 408 ? "timeout" : "failed", `sarvam ${r.status}`);
+      if (r.status !== 400) break;
+    }
+  }
+  if (gk) {
+    const order = [...models()].sort((a, b) => Number(b.includes("lite")) - Number(a.includes("lite"))); // fastest first for speech
+    try {
+      const { out, by } = await race(order.map((m) => ({ name: m, run: (c: AbortSignal) => gemini(m, prompt, [{ inlineData: { mimeType: "audio/wav", data: Buffer.from(wav).toString("base64") } }, { text: "Transcribe this clip." }], null, 20_000, c) })), 6000);
+      return { text: /^\W*no speech\W*$/i.test(out.trim()) ? "" : out.trim(), by };
+    } catch (e) { err = e; }
+  }
+  throw err instanceof AiError ? err : new AiError("failed", String(err));
+}
+
+// ---- request guard: the link is public and the keys are not ----
+const hits = new Map<string, number[]>();
+export function guard(req: Request, perMinute: number): Response | null {
+  const o = req.headers.get("origin"), h = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  if (o && h && new URL(o).host !== h) return fail(403, "origin");
+  const k = (req.headers.get("x-forwarded-for") || "local").split(",")[0] + new URL(req.url).pathname, now = Date.now();
+  const a = (hits.get(k) || []).filter((t) => now - t < 60_000);
+  if (a.length >= perMinute) return fail(429, "slow_down");
+  a.push(now); hits.set(k, a);
+  if (hits.size > 5000) hits.clear();
+  return null;
+}
+export const reply = (r: { out: unknown; by: string }) => Response.json(r.out, { headers: { "x-ai": r.by } });
+export const fail = (status: number, code: string) => Response.json({ error: code }, { status });
+export const failFrom = (e: unknown) => (e instanceof AiError ? fail(e.code === "quota" ? 429 : e.code === "no_key" ? 503 : 502, e.code) : (console.error(e), fail(500, "failed")));
