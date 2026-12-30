@@ -8,6 +8,7 @@ import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
 import { PaperList, PhotoButton, Trends } from "@/components/Papers";
 import { Slip } from "@/components/Slip";
 import { Waiting } from "@/components/Waiting";
+import { setWorking } from "@/lib/busy";
 import { consentOf, deskLines, flushDone, markDone, patientOf, type DeskRow } from "@/lib/desk";
 import { Live, Speaks, Start, Talk, type Clip } from "@/components/Talk";
 import { blocking, forgetAcks, genericOf, isGap, openItems, runChecks, tagsOf, type Flag } from "@/lib/checks";
@@ -147,6 +148,7 @@ function Desk() {
   useEffect(() => { const h = (e: BeforeUnloadEvent) => { if (rec !== "off" || busy) e.preventDefault(); }; addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h); }, [rec, busy]);
 
   const flags = useMemo(() => runChecks(v, last), [v, last]);
+  useEffect(() => { setWorking(rec !== "off" || !!busy || !empty || !!v.approvedAt); }); // a new version of the app waits while a visit is on screen
   const items = useMemo(() => openItems(flags, v.acked), [flags, v.acked]);
   const urgent = missed.items.filter((m) => m.critical).length;
   const lostClips = clips.filter((c) => c.state === "failed");

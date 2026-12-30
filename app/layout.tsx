@@ -3,6 +3,7 @@ import "@fontsource-variable/noto-sans-tamil/index.css"; import "@fontsource-var
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { CrashWatch } from "@/components/Crash";
+import { Offline } from "@/components/Offline";
 export const metadata: Metadata = { title: "Parchi: OPD scribe", description: "Record the visit. Check the slip. Print it." };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#ffffff" };
-export default function Layout({ children }: { children: React.ReactNode }) { return <html lang="en"><body><CrashWatch />{children}</body></html>; }
+export default function Layout({ children }: { children: React.ReactNode }) { return <html lang="en"><body><CrashWatch /><Offline />{children}</body></html>; }
