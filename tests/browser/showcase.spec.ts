@@ -21,3 +21,16 @@ test("no owner button, no password in any answer, and nothing on a copy without 
   expect(await (await request.get(DEMO + "/api/auth/showcase")).json()).toEqual({ roles: [] });
   expect((await request.post(DEMO + "/api/auth/showcase", { data: { role: "doctor" } })).status()).toBe(404);
 });
+
+test("whoever logs in gets their own screen, also after signing out at the front desk", async ({ browser }, info) => {
+  const ctx = await browser.newContext({ baseURL: "http://localhost:3101", viewport: info.project.use.viewport }), page = await ctx.newPage();
+  const doctorScreen = async () => { await expect(page).toHaveURL(/3101\/$/); await expect(page.getByText("Dr. Mehta")).toBeVisible(); await expect(page.getByRole("button", { name: "Type or paste notes" })).toBeVisible(); };
+  await page.goto("/"); await page.getByRole("button", { name: "Log in as front desk assistant" }).click(); await expect(page).toHaveURL(/\/desk$/);
+  await page.getByRole("button", { name: "Sign out" }).click(); await page.getByRole("button", { name: "Log in as doctor" }).click(); await doctorScreen();
+  await page.getByRole("button", { name: "Switch to assistant" }).click(); await expect(page).toHaveURL(/\/desk$/); await expect(page.getByText("Front Desk (assistant)")).toBeVisible();
+  await page.screenshot({ path: `tests/browser/.results/switch-${info.project.name}.png` });
+  await page.getByRole("button", { name: "Switch to doctor" }).click(); await doctorScreen();
+  await page.getByRole("link", { name: "Front desk" }).click(); await expect(page).toHaveURL(/\/desk$/);
+  await page.getByRole("link", { name: "Doctor's screen" }).click(); await doctorScreen();
+  await ctx.close();
+});
