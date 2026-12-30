@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { History, LetterheadForm } from "@/components/Drawer";
-import { Lines, MedRow, AddMed } from "@/components/Note";
+import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
 import { PaperList, PhotoButton, Trends } from "@/components/Papers";
 import { Slip } from "@/components/Slip";
 import { Live, Speaks, Start, Talk, type Clip } from "@/components/Talk";
-import { isGap, openStops, runChecks, type Flag } from "@/lib/checks";
-import { resolveDrug } from "@/lib/formulary";
+import { blocking, forgetAcks, genericOf, isGap, openItems, runChecks, tagsOf, type Flag } from "@/lib/checks";
+import { Approve, type Row } from "@/components/Approve";
+import { PatientBar, PatientFields } from "@/components/PatientBar";
+import { ingredients, resolveDrug } from "@/lib/formulary";
 import { readPaper, sameName, shrink, type Paper } from "@/lib/papers";
 import { sameFile, trends } from "@/lib/trends";
 import { decodeFile, Recorder, wav } from "@/lib/recorder";
@@ -61,6 +63,9 @@ export default function Page() {
   const [reading, setReading] = useState(false);
   const [paperNote, setPaperNote] = useState("");
   const [naming, setNaming] = useState(false);
+  const [swapId, setSwapId] = useState("");
+  const [left, setLeft] = useState<{ med: Med; at: number } | null>(null);
+  const [tab, setTab] = useState<"slip" | "said">("slip");
   const [spoken, setSpoken] = useState<Spoken>("unknown");
   const [heardAs, setHeardAs] = useState("");
   const sp = useRef(spoken); sp.current = spoken;
@@ -84,7 +89,7 @@ export default function Page() {
   useEffect(() => { const h = (e: BeforeUnloadEvent) => { if (rec !== "off" || busy) e.preventDefault(); }; addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h); }, [rec, busy]);
 
   const flags = useMemo(() => runChecks(v, last), [v, last]);
-  const open = useMemo(() => openStops(flags, v.acked), [flags, v.acked]);
+  const items = useMemo(() => openItems(flags, v.acked), [flags, v.acked]);
   const urgent = missed.items.filter((m) => m.critical).length;
   const lostClips = clips.filter((c) => c.state === "failed");
 
@@ -114,7 +119,7 @@ export default function Page() {
       update((x) => ({ ...mergeDraft(x, raw), ai: noteText(clean), readyAt: x.readyAt || new Date().toISOString(), draftMs: head ? x.draftMs : Math.round(performance.now() - from) }));
     } catch (e) { if (me === run.current) { setNote(why(e)); setBusy(""); } return; }
     setBusy(""); setMissed({ state: "busy", items: [] });
-    if (innerWidth <= 860) document.querySelector(".sheet")?.scrollIntoView({ block: "start" });
+    if (innerWidth <= 900) { setTab("slip"); scrollTo({ top: 0 }); }
     try {
       const raw = await call<object>("/api/check", { transcript: vr.current.transcript, note: noteText(vr.current) });
       if (me === run.current) setMissed({ state: "done", items: readMissed(raw, vr.current) });
@@ -220,12 +225,26 @@ export default function Page() {
   const donePaper = (p: Paper) => update((x) => ({ ...x, papers: (x.papers || []).filter((y) => y.id !== p.id) }));
   const keepPaper = (p: Paper) => { donePaper(p); update((x) => ({ ...x, lines: [...x.lines, { id: uid(), section: p.type === "allergy" ? "allergy" : "history", text: p.type === "med" ? `On ${p.text}` : p.text, quote: "", status: "present", source: "paper" }] })); };
   const continuePaper = (p: Paper) => { donePaper(p); const m = p.med!; const n: Med = { ...blankMed(), heard: m.name, brand: m.brand, generic: m.generic, strength: m.strength, freq: m.freq, duration: "", action: "continue" }; update((x) => ({ ...x, meds: x.meds.some((y) => medKey(y) === medKey(n)) ? x.meds : [...x.meds, n] })); setByHand(true); };
-  const setMed = (id: string, m: Partial<Med>) => update((x) => ({ ...x, meds: x.meds.map((y) => (y.id === id ? { ...y, ...m, conflict: undefined } : y)) }));
+  const nameOf = (m: Med) => (m.brand || m.generic).toLowerCase();
+  /** A changed medicine is a new question: its old confirmations and reasons go. */
+  const setMed = (id: string, m: Partial<Med>) => update((x) => {
+    const old = x.meds.find((y) => y.id === id), nx = { ...x, meds: x.meds.map((y) => (y.id === id ? { ...y, ...m, conflict: undefined } : y)) }, now = nx.meds.find((y) => y.id === id);
+    return old && now && nameOf(old) !== nameOf(now) ? forgetAcks(nx, id) : nx;
+  });
   const setLine = (id: string, l: Partial<Line>) => update((x) => ({ ...x, lines: x.lines.map((y) => (y.id === id ? { ...y, key: lineKeyOf(y), ...l } : y)) }));
   const addLine = (section: Section, text: string, quote = "") => { const l: Line = { id: uid(), section, text, quote, status: /^(no|not|nil|denies)\b/i.test(text) ? "denied" : /^\?/.test(text) ? "unsure" : "present", source: "typed" }; update((x) => ({ ...x, lines: [...x.lines, l] })); return l.id; };
   const addMed = (name: string, quote = "") => { const h = resolveDrug(name); const m: Med = { ...blankMed(), heard: name, brand: h?.brand ? name.replace(/\b\w/g, (c) => c.toUpperCase()) : "", generic: h?.generic.id || name, strength: h?.fixed || "", quote }; update((x) => ({ ...x, meds: [...x.meds, m] })); setActive(m.id); };
   const addSet = (s: MedSet) => update((x) => ({ ...x, meds: [...x.meds, ...s.meds.filter((m) => !x.meds.some((y) => medKey(y) === medKey(m))).map((m) => ({ ...m, id: uid(), source: "typed" as const, quote: "" }))] }));
-  const ack = (f: Flag) => update((x) => ({ ...x, acked: [...x.acked, f.id] }));
+  const ack = (f: Flag) => update((x) => ({ ...x, acked: x.acked.includes(f.id) ? x.acked : [...x.acked, f.id] }));
+  const unack = (f: Flag) => update((x) => ({ ...x, acked: x.acked.filter((a) => a !== f.id), reasons: Object.fromEntries(Object.entries(x.reasons || {}).filter(([k]) => k !== f.id)) }));
+  const override = (f: Flag, reason: string) => update((x) => ({ ...x, acked: [...x.acked, f.id], reasons: { ...(x.reasons || {}), [f.id]: reason } }));
+  const sameGroup = (m: Med, cls: string) => tagsOf(m).has(cls) || ingredients(genericOf(m)).includes(cls);
+  const swapPick = (old: Med, name: string) => {
+    const h = resolveDrug(name), n: Med = { ...blankMed(), heard: name, brand: h?.brand ? name.replace(/\b\w/g, (c) => c.toUpperCase()) : "", generic: h?.generic.id || name };
+    update((x) => ({ ...forgetAcks(x, old.id), meds: x.meds.map((y) => (y.id === old.id ? n : y)), dropped: [...new Set([...x.dropped, medKey(old)])] })); setSwapId(""); setActive(n.id);
+  };
+  const swapLeave = (old: Med) => { const at = vr.current.meds.findIndex((y) => y.id === old.id); update((x) => ({ ...forgetAcks(x, old.id), meds: x.meds.filter((y) => y.id !== old.id), dropped: [...new Set([...x.dropped, medKey(old)])] })); setSwapId(""); setLeft({ med: old, at }); };
+  const bringBack = (old: Med, at: number) => { update((x) => ({ ...x, meds: x.meds.some((y) => y.id === old.id) ? x.meds : [...x.meds.slice(0, at), old, ...x.meds.slice(at)], dropped: x.dropped.filter((d) => d !== medKey(old)) })); setSwapId(""); setLeft(null); };
   const fix = (f: Flag) => {
     if (f.target === "note") return addMed(f.fix!.name);
     const h = resolveDrug(f.fix!.name)!;
@@ -245,29 +264,39 @@ export default function Page() {
     if (!save("visits", all)) setNote("This browser's storage is full, so this visit wasn't saved. Print it now.");
     scrollTo({ top: 0 });
   };
-  const fresh = (x: Visit = blankVisit(), l?: Visit) => { run.current++; pcm.current.clear(); setClips([]); setMissed({ state: "idle", items: [] }); setNote(""); setBusy(""); setActive(""); setByHand(false); setPaperNote(""); update(() => x); lr.current = l; setLast(l); scrollTo({ top: 0 }); };
+  const fresh = (x: Visit = blankVisit(), l?: Visit) => { run.current++; pcm.current.clear(); setClips([]); setMissed({ state: "idle", items: [] }); setNote(""); setBusy(""); setActive(""); setByHand(false); setPaperNote(""); setSwapId(""); setLeft(null); setTab("slip"); update(() => x); lr.current = l; setLast(l); scrollTo({ top: 0 }); };
   const sample = (i: number) => { const s = SAMPLES[i]; fresh({ ...blankVisit(), transcript: s.text, patient: { ...blankVisit().patient, ...s.patient } }, s.last ? SAMPLE_LAST() : undefined); write(); };
-  const jump = () => { const f = open[0]; if (!f) return; setActive(f.target); goTo(f.target); };
+  /** Go to exactly the thing that is wrong: its own button, or the box for a blank. */
+  const jump = (f: Flag) => {
+    setTab("slip"); setActive(f.target);
+    setTimeout(() => {
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, esc = CSS.escape(f.id);
+      const el = document.querySelector<HTMLElement>(`[data-flag="${esc}"]`), row = document.getElementById("row-" + f.target);
+      const field = isGap(f) ? (f.field || f.id.split(":").pop()!.replace(/^no-/, "")) : "";
+      const t = (field && (row || document).querySelector<HTMLElement>(`[data-field="${field}"]`)) || el?.querySelector<HTMLElement>("[data-main]") || (el?.matches("[data-main]") ? el : null) || row;
+      (el || row)?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }); t?.focus({ preventScroll: true });
+    }, 30);
+  };
 
   const p = v.patient, setP = (x: Partial<Visit["patient"]>) => update((y) => ({ ...y, patient: { ...y.patient, ...x } }));
   const seen = useMemo(() => (p.name.trim().length < 3 || last ? [] : visits.filter((x) => x.id !== v.id && x.patient.name.toLowerCase().startsWith(p.name.trim().toLowerCase())).slice(0, 3)), [p.name, visits, last, v.id]);
   const forRow = (id: string) => flags.filter((f) => f.target === id && !v.acked.includes(f.id));
-  const working = !!busy || rec !== "off", empty = !v.lines.length && !v.meds.length;
+  const working = !!busy || rec !== "off", empty = !v.meds.length && v.lines.every((l) => l.id === "known-allergy");
   const heardSets = spokenSets(sets, v.transcript).filter((s) => s.meds.some((m) => !v.meds.some((y) => medKey(y) === medKey(m))));
   const quote = [...v.lines, ...v.meds].find((x) => x.id === active)?.quote || missed.items.find((m) => m.id === active)?.quote || "";
 
-  const patientStrip = (
-    <>
-            <div className="patient" id="row-patient">
-              <label className="pname"><span>Patient&apos;s name</span><input data-first autoComplete="off" value={p.name} onChange={(e) => setP({ name: e.target.value })} /></label>
-              <label className="short"><span>Age</span><input autoComplete="off" value={p.age} onChange={(e) => setP({ age: e.target.value })} /></label>
-              <label className="sex"><span>Sex</span><select value={p.sex} onChange={(e) => setP({ sex: e.target.value })}><option value=""></option><option value="M">M</option><option value="F">F</option><option value="O">Other</option></select></label>
-              <label className="short"><span>Weight, kg</span><input inputMode="decimal" autoComplete="off" value={p.weight} onChange={(e) => setP({ weight: e.target.value })} /></label>
-              <label className="phone"><span>Phone</span><input type="tel" autoComplete="off" value={p.phone} onChange={(e) => setP({ phone: e.target.value })} /></label>
-              {(p.sex === "F" || p.pregnant) && <label className="tick"><input type="checkbox" checked={p.pregnant} onChange={(e) => setP({ pregnant: e.target.checked })} />Pregnant</label>}
-            </div>
+  const known = v.lines.find((l) => l.id === "known-allergy");
+  const setKnown = (t: string) => update((x) => { const rest = x.lines.filter((l) => l.id !== "known-allergy"), tt = t.trim(); return { ...x, lines: tt ? [...rest, { id: "known-allergy", section: "allergy" as const, text: tt, quote: "", status: /^(no|not|nil|denies)\b/i.test(tt) ? "denied" as const : "present" as const, source: "typed" as const }] : rest }; });
+  const hintsNode = <>
             {seen.map((x) => <p key={x.id} className="hint">Seen {new Date(x.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}: {x.patient.name}, {x.patient.age} {x.patient.sex} {x.patient.phone}. <button onClick={() => { setLast(x); lr.current = x; setP({ name: x.patient.name, sex: p.sex || x.patient.sex, age: p.age || x.patient.age, phone: p.phone || x.patient.phone }); }}>Same patient</button></p>)}
             {last && <p className="hint">Last visit {new Date(last.at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}: {last.meds.filter((m) => m.action !== "stop").map((m) => `${m.brand || m.generic} ${m.strength}`).join(", ") || "no medicines"}. <button onClick={() => update((x) => ({ ...x, meds: [...x.meds, ...last.meds.filter((m) => m.action !== "stop" && !x.meds.some((y) => medKey(y) === medKey(m))).map((m) => ({ ...m, id: uid(), source: "last" as const, action: "continue" as const, edited: [], drafted: undefined, conflict: undefined }))] }))}>Repeat these</button> <button onClick={() => setLast(undefined)}>Not this patient</button></p>}
+  </>;
+  const patientStrip = (
+    <>
+      <PatientFields p={p} setP={setP}>
+        <div className="fld wide"><label htmlFor="known">Known allergies</label><input id="known" data-field="allergy" autoComplete="off" defaultValue={known?.text || ""} key={known?.text || ""} onBlur={(e) => setKnown(e.target.value)} /></div>
+      </PatientFields>
+      {hintsNode}
     </>
   );
   const papers = <PaperList items={v.papers || []} warn={paperNote} onKeep={keepPaper} onContinue={continuePaper} onDrop={donePaper} onDropAll={() => { setPaperNote(""); update((x) => ({ ...x, papers: [] })); }} />;
@@ -283,6 +312,24 @@ export default function Page() {
   );
   const goTo = (id: string) => { const el = document.getElementById("row-" + id); el?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); el?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true }); };
   const speaks = <Speaks value={spoken} heard={heardAs} onChange={(l) => { setSpoken(l); save("spoken", l); const s = l.slice(0, 2); if (s in LANGS) save("lang", s); }} />;
+  const labelOf = (f: Flag) => { const m = v.meds.find((x) => x.id === f.target); return m ? `${m.brand || m.heard || m.generic}: ` : ""; };
+  const lostRow = lostClips.length > 0;
+  const rows: Row[] = [
+    ...(lostRow ? [{ key: "lost", tag: "Stop" as const, text: "Part of the recording isn't in words yet", onClick: () => goTo("note"), action: { label: "Try it again", onClick: retry } }] : []),
+    ...(swapId ? [{ key: "swap", tag: "Stop" as const, text: "Choose a replacement medicine, or leave it out", onClick: () => document.getElementById("rep-" + swapId)?.focus() }] : []),
+    ...blocking(items).map((f) => ({ key: "flag:" + f.id, tag: (f.level === "stop" ? "Stop" : isGap(f) ? "Fill" : "Check") as Row["tag"], text: labelOf(f) + (f.id.includes(":num-qty:") ? `amount ${v.meds.find((m) => m.id === f.target)?.qty || ""} wasn't spoken` : f.msg), onClick: () => jump(f) })),
+    ...(v.papers || []).filter((x) => x.type === "allergy").map((x) => ({ key: "paper:" + x.id, tag: "Check" as const, text: `An old paper mentions an allergy to ${x.text.replace(/^allergy( to)?:?\s*/i, "")}. Add it or skip it.`, onClick: () => document.getElementById("row-papers")?.scrollIntoView({ block: "center" }), action: { label: "Add it", onClick: () => keepPaper(x) } })),
+    ...(missed.items.filter((m) => m.critical).length ? [{ key: "missed", tag: "Check" as const, text: urgent === 1 ? "An important detail isn't on the slip" : `${urgent} important details aren't on the slip`, onClick: () => goTo("note") }] : []),
+  ];
+  const stops = rows.filter((r) => r.tag === "Stop").length, checks = rows.length - stops;
+  const summary = rows.length ? [stops && `${stops} ${stops === 1 ? "stop" : "stops"}`, checks && `${checks} to check`].filter(Boolean).join(", ") : busy ? "Adding the last words" : "Ready to print";
+  const qtyOpen = items.filter((f) => f.id.includes(":num-qty:") && f.level === "check");
+  const quiet = [
+    ...(missed.state === "busy" ? ["Still checking for missed details."] : missed.state === "failed" ? ["The check for missed details didn't run. Read the words once before you approve."] : []),
+    ...((v.papers || []).filter((x) => x.type !== "allergy").length ? [`${(v.papers || []).filter((x) => x.type !== "allergy").length} items from old papers not used.`] : []),
+  ];
+  const approvePanel = <Approve finishing={!!busy && !empty} rows={rows} quiet={quiet} working={working} onApprove={approve}
+    yesAll={qtyOpen.length > 1 ? { items: qtyOpen.map((f) => `${labelOf(f).replace(/: $/, "")} ${v.meds.find((m) => m.id === f.target)?.qty}`), onYes: () => update((x) => ({ ...x, acked: [...new Set([...x.acked, ...qtyOpen.map((f) => f.id)])] })) } : undefined} />;
   const text = (t: string) => update((x) => ({ ...x, transcript: t }));
   const stage = rec !== "off" ? "live" : !empty || byHand || busy || (note && v.transcript.trim()) ? "note" : "start";
 
@@ -308,29 +355,32 @@ export default function Page() {
       ) : stage === "live" ? (
         <Live speaks={speaks} transcript={v.transcript} paused={rec === "paused"} level={level} waiting={clips.some((c) => c.state !== "failed")} note={note} onStop={stop} onPause={pause} />
       ) : (
-        <main className="desk">
+        <main className="desk" data-tab={tab}>
           <h1 className="sr">Check the slip</h1>
-          <div className="side">
-          <Talk photo={photo} transcript={v.transcript} quote={quote} busy={busy} clips={clips} note={note} draftMs={v.draftMs} onText={text} onStart={start} onWrite={() => write()} onRetry={retry} />
-          {papers}
-          {tray}
+          <PatientBar p={p} setP={setP} lines={v.lines} forceOpen={items.some((f) => f.target === "patient" && ["name", "age", "phone"].includes(f.id.split(":")[1]))} extra={hintsNode} />
+          <div className="tabs" role="tablist" aria-label="View" onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const t = tab === "slip" ? "said" : "slip"; setTab(t); setTimeout(() => document.getElementById("tab-" + t)?.focus(), 0); } }}>
+            {(["slip", "said"] as const).map((t) => <button key={t} id={"tab-" + t} role="tab" aria-selected={tab === t} aria-controls={"panel-" + t} tabIndex={tab === t ? 0 : -1} onClick={() => setTab(t)}>{t === "slip" ? "Slip" : "What was said"}</button>)}
           </div>
-
-          <section className={"sheet" + (busy ? " writing" : "")} aria-label="Slip" aria-busy={!!busy}>
-            {patientStrip}
+          <div className="cols">
+          <section className={"sheet" + (busy ? " writing" : "")} id="panel-slip" role="tabpanel" aria-labelledby="tab-slip" aria-label="Slip" aria-busy={!!busy}>
             {last && <Trends rows={trends(v, [last, ...visits.filter((x) => x.id !== last.id && sameFile(x, last))])} />}
-
             {busy && empty ? <div className="skeleton" aria-hidden>{[62, 44, 78, 0, 90, 70, 84].map((w, i) => <i key={i} style={{ width: `${w}%` }} />)}</div> : <>
-            <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine}
-              onDrop={dropLine} only={["complaint", "history", "allergy", "vital", "exam", "diagnosis"]} normals={normals} />
-
-            <div className="rx">
+            <div className="notes">
+              <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["diagnosis"]} />
+              <div className="threecol">
+                <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["complaint"]} />
+                <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["history", "allergy"]} />
+                <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["vital", "exam"]} normals={normals} />
+              </div>
+            </div>
+            <div className={"rx" + (v.meds.some((m) => forRow(m.id).some((f) => f.level === "stop")) ? " hasstop" : "")}>
               <h2>Medicines</h2>
-              {heardSets.map((s) => <p key={s.name} className="hint">You mentioned "{s.name}". <button onClick={() => addSet(s)}>Add that set</button></p>)}
-              {v.meds.map((m, i) => (
-                <MedRow key={m.id} n={i + 1} m={m} active={active === m.id} habit={habits} flags={forRow(m.id)} child={Number.parseFloat(p.age) < 12 || /month|day/i.test(p.age)} onActive={() => setActive(m.id)} onChange={(x) => setMed(m.id, x)} onAck={ack} onFix={fix}
-                  onDrop={() => dropMed(m)} />
-              ))}
+              {heardSets.map((s) => <p key={s.name} className="hint">You mentioned &quot;{s.name}&quot;. <button onClick={() => addSet(s)}>Add that set</button></p>)}
+              {v.meds.map((m) => m.id === swapId
+                ? <SwapBox key={m.id} old={m} name={m.brand || m.heard || m.generic} group={(h) => { const al = flags.find((f) => f.target === m.id && f.level === "stop" && f.id.includes(":allergy:")); const c = al ? al.id.split(":allergy:")[1] : ""; return !!c && sameGroup({ ...blankMed(), generic: h.generic.id, brand: h.brand ? h.name : "" }, c); }} onPick={(n) => swapPick(m, n)} onLeave={() => swapLeave(m)} onBack={() => setSwapId("")} />
+                : <MedRow key={m.id} m={m} active={active === m.id} habit={habits} flags={forRow(m.id)} all={flags.filter((f) => f.target === m.id)} acked={v.acked} reasons={v.reasons || {}} allergyText={v.lines.filter((l) => l.section === "allergy" && l.status !== "denied").map(lineText).join(", ")} child={Number.parseFloat(p.age) < 12 || /month|day/i.test(p.age)} onActive={() => setActive(m.id)} onChange={(x) => setMed(m.id, x)} onAck={ack} onUnack={unack} onFix={fix}
+                  onDrop={() => dropMed(m)} onSwap={() => setSwapId(m.id)} onOverride={override} />)}
+              {left && <div className="leftout"><span>{left.med.brand || left.med.heard || left.med.generic} left out because of the allergy.</span><button type="button" className="link" onClick={() => bringBack(left.med, left.at)}>Bring {left.med.brand || left.med.heard || left.med.generic} back</button></div>}
               <AddMed onAdd={addMed} />
               <div className="setbar">
                 {sets.map((s) => <span key={s.name} className="set"><button onClick={() => addSet(s)}>{s.name}</button><button aria-label={`Delete set ${s.name}`} onClick={() => { const n = sets.filter((x) => x !== s); setSets(n); save("sets", n); }}>×</button></span>)}
@@ -340,20 +390,19 @@ export default function Page() {
                 </form>}
               </div>
             </div>
-
-            <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine}
-              onDrop={dropLine} only={["test", "advice", "followup"]} />
+            <div className="threecol tail"><Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["advice"]} /><Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["followup"]} /><Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["test"]} /></div>
             </>}
           </section>
-
-          {!empty && (
-            <div className="bar" role="region" aria-label="Approve">
-              {lostClips.length > 0 ? <><span>Part of the recording wasn't heard.</span><button className="go warn" onClick={retry} disabled={working}>Try it again</button></>
-                : !open.length && urgent ? <><span aria-live="polite">{urgent === 1 ? "An important detail isn't" : `${urgent} important details aren't`} on the slip</span><button className="go" onClick={() => goTo("note")} disabled={working}>Look at it</button></>
-                : open.length ? <><span aria-live="polite">{open.length === 1 ? "1 thing needs you" : `${open.length} things need you`}{open.every(isGap) ? " (blanks)" : ""}</span><button className="go" onClick={jump} disabled={working}>Fix {open.length > 1 ? "next" : "it"}</button></>
-                : <><span aria-live="polite">{missed.state === "busy" ? "Still checking for missed details" : extra ? <button className="link" onClick={() => goTo("note")}>{extra === 1 ? "1 detail" : `${extra} details`} heard but not on the slip</button> : "Read it once, then approve"}</span><button className="go" onClick={approve} disabled={working}>Approve</button></>}
+          <aside className="side" aria-label="Approve and conversation">
+            <div className="approvewrap">{approvePanel}</div>
+            <div id="panel-said" role="tabpanel" aria-labelledby="tab-said" className="saidpanel">
+              <Talk photo={photo} transcript={v.transcript} quote={quote} busy={busy} clips={clips} note={note} draftMs={v.draftMs} onText={text} onStart={start} onWrite={() => write()} onRetry={retry} />
+              {papers}
+              {tray}
             </div>
-          )}
+          </aside>
+          </div>
+          {!empty && <div className="phonebar noprint" role="region" aria-label="Approve"><span aria-live="polite">{summary}</span><button type="button" className="go" disabled={working && !rows.length ? true : false} onClick={() => (rows.length ? jump(items.find((f) => `flag:${f.id}` === rows[0].key) || items[0]) : approve())}>{rows.length ? (stops ? "Settle the stop" : "Check next") : "Approve"}</button></div>}
         </main>
       )}
     </>
