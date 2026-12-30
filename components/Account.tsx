@@ -151,13 +151,13 @@ function Strip({ me, offline, sync, onOut }: { me: Me; offline?: boolean; sync: 
       {ask > 0 && <Modal title="Some slips haven't been sent" onClose={() => setAsk(0)}><p>{ask} slip{ask > 1 ? "s haven't" : " hasn't"} reached the server yet. Signing out now would delete {ask > 1 ? "them" : "it"} from this device.</p><div className="actions"><button className="go" disabled={busy} onClick={sendNow}>Send now</button><button className="solidred" disabled={busy} onClick={finish}>Sign out and lose {ask > 1 ? "them" : "it"}</button><button className="link" onClick={() => setAsk(0)}>Cancel</button></div></Modal>}
       {me.role === "owner" && <button onClick={() => setPanel(true)}>Clinic</button>}
       <button onClick={out} disabled={busy}>Sign out</button>
-      {panel && <ClinicPanel me={me} onClose={() => setPanel(false)} />}
+      {panel && <ClinicPanel me={me} sync={sync} onClose={() => setPanel(false)} />}
     </div>
   );
 }
 
 type Person = { id: string; name: string; role: string; active: boolean };
-function ClinicPanel({ me, onClose }: { me: Me; onClose: () => void }) {
+function ClinicPanel({ me, sync, onClose }: { me: Me; sync: Sync; onClose: () => void }) {
   const [staff, setStaff] = useState<Person[] | null>(null), [err, setErr] = useState(""), [shown, setShown] = useState<{ who: string; password: string } | null>(null), [sure, setSure] = useState("");
   const [f, setF] = useState({ name: "", email: "", role: "doctor" }), [busy, setBusy] = useState(false);
   const load = useCallback(async () => { try { const r = await fetch("/api/staff", { cache: "no-store" }); if (r.ok) setStaff((await r.json()).staff); else setErr("Couldn't load the list."); } catch { setErr("No internet."); } }, []);
@@ -198,6 +198,35 @@ function ClinicPanel({ me, onClose }: { me: Me; onClose: () => void }) {
         <button className="go" disabled={busy}>Add person</button>
       </form>
       <p className="help">Removing someone stops their access on their next tap.</p>
+      <Erase sync={sync} />
     </Modal>
+  );
+}
+
+/** A patient asked for their data to be removed. Find, tick, type the name. */
+function Erase({ sync }: { sync: Sync }) {
+  const [q, setQ] = useState(""), [found, setFound] = useState<Visit[] | null>(null), [ticked, setTicked] = useState<string[]>([]), [typed, setTyped] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const find = async (e: React.FormEvent) => { e.preventDefault(); setMsg(""); setTicked([]); setTyped(""); const r = await sync.search(q.trim()); if (!r) return setMsg("No internet. Try again when you are online."); setFound(r.visits.map((x) => x.visit)); };
+  const chosen = (found || []).filter((v) => ticked.includes(v.id)), names = [...new Set(chosen.map((v) => v.patient.name.trim().toLowerCase()))];
+  const ready = chosen.length > 0 && names.length === 1 && typed.trim().toLowerCase() === names[0];
+  const go = async () => {
+    setBusy(true); const r = await post("/api/erase", { ids: ticked }); setBusy(false);
+    if (!r.ok) return setMsg(r.status === 0 ? "No internet. Nothing was removed." : "That didn't work. Nothing was removed.");
+    await sync.local.erase(ticked); setMsg(`Removed ${r.j.erased} visit${r.j.erased === 1 ? "" : "s"}. This device is cleared too.`); setFound(null); setTicked([]); setTyped("");
+  };
+  return (
+    <>
+      <h3>Remove a patient&apos;s data</h3>
+      <p className="help">This can&apos;t be undone. Backups keep a copy for up to 7 days. Doctors may have to keep records for a set time, so check before you erase. Other devices are cleared when their person signs out.</p>
+      <form className="form" onSubmit={find}><label>Patient&apos;s name or phone<input value={q} onChange={(e) => setQ(e.target.value)} /></label><button className="btn" disabled={q.trim().length < 3}>Find visits</button></form>
+      {msg && <p role="status" className="help"><b>{msg}</b></p>}
+      {found && !found.length && <p className="help">No visits match.</p>}
+      {found && found.length > 0 && <>
+        <ul className="visits staff">{found.map((v) => <li key={v.id}><label className="tick"><input type="checkbox" checked={ticked.includes(v.id)} onChange={(e) => setTicked(e.target.checked ? [...ticked, v.id] : ticked.filter((x) => x !== v.id))} /> <b>{v.patient.name}</b> {v.patient.age} {v.patient.sex} <span className="soft">{when(v.at)}</span></label></li>)}</ul>
+        {names.length > 1 && <p className="err">The ticked visits are for different names. Tick one patient&apos;s visits at a time.</p>}
+        <label>Type the patient&apos;s name to confirm<input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>
+        <button className="solidred" disabled={!ready || busy} onClick={go}>Remove {chosen.length || ""} visit{chosen.length === 1 ? "" : "s"} for good</button>
+      </>}
+    </>
   );
 }

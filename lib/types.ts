@@ -53,6 +53,7 @@ export type Visit = {
   ai?: string; // the slip as the AI wrote it, kept beside what the doctor approved
   reasons?: Record<string, string>; // why a flag was overridden, by flag id; stays in the saved visit only
   papers?: import("./papers").Paper[]; // read from photos, waiting for the doctor
+  consent?: import("./consent-text").ConsentRecord; // the patient's answer for this visit; the server keeps the official record
   editing?: boolean; // an approved slip being changed on this device; never sent as a draft, because the server keeps the approved one until it is approved again
 };
 

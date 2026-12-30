@@ -1,4 +1,5 @@
 "use client";
+import { ASK_HINGLISH, WORDING } from "@/lib/consent-text";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SAMPLES } from "@/lib/samples";
 import { locate } from "@/lib/text";
@@ -17,9 +18,15 @@ function useFile(onUpload: (f: File) => void) {
 }
 
 /** First screen: one big thing to do, then the patient, then other ways to start. */
-export function Start(p: { speaks: React.ReactNode; photo: React.ReactNode; papers: React.ReactNode; transcript: string; note: string; health: { write: boolean }; patient: React.ReactNode; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onUpload: (f: File) => void; onSample: (i: number) => void; onHand: () => void }) {
+export type ConsentUI = { state: "unknown" | "yes" | "no" | "withdrawn"; minor: boolean; onYes: (by: "patient" | "guardian", guardian: string) => void; onNo: () => void; onReset: () => void };
+export function Start(p: { consent?: ConsentUI; speaks: React.ReactNode; photo: React.ReactNode; papers: React.ReactNode; transcript: string; note: string; health: { write: boolean }; patient: React.ReactNode; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onUpload: (f: File) => void; onSample: (i: number) => void; onHand: () => void }) {
   const f = useFile(p.onUpload), [typing, setTyping] = useState(false), box = useRef<HTMLTextAreaElement>(null);
-  const showBox = typing || !!p.transcript.trim();
+  const c = p.consent, [guardian, setGuardian] = useState(""), [asking, setAsking] = useState(false);
+  const yes = !c || c.state === "yes", off = !!c && (c.state === "no" || c.state === "withdrawn");
+  const needGuardian = !!c?.minor && !guardian.trim();
+  const agree = () => { if (needGuardian) return; c!.onYes(c!.minor ? "guardian" : "patient", c!.minor ? guardian.trim() : ""); };
+  const gated = (open: () => void) => () => { if (yes) open(); else setAsking(true); };
+  const showBox = (typing && yes) || !!p.transcript.trim();
   useEffect(() => { if (typing) box.current?.focus(); }, [typing]);
   return (
     <main className="start">
@@ -28,17 +35,29 @@ export function Start(p: { speaks: React.ReactNode; photo: React.ReactNode; pape
       {p.note && <p className="note" role="alert">{p.note}</p>}
       <section className="card" aria-label="Record">
         {p.speaks}
-        <button className="recbig" onClick={p.onStart}><Mic size={34} />Start recording</button>
-        <div className="consent"><p><b>Ask the patient first: &quot;Main likhne ke liye record kar raha hoon, theek hai?&quot;</b></p><p className="soft">The audio is deleted once it&apos;s turned into words.</p></div>
+        {!c && <><button className="recbig" onClick={p.onStart}><Mic size={34} />Start recording</button>
+        <div className="consent"><p><b>Ask the patient first: &quot;Main likhne ke liye record kar raha hoon, theek hai?&quot;</b></p><p className="soft">The audio is deleted once it&apos;s turned into words.</p></div></>}
+        {c && !off && <>
+          <p className="ask"><b>Ask the patient: &quot;{ASK_HINGLISH}&quot;</b></p>
+          <p className="soft">{WORDING.en.text}</p>
+          {c.minor && c.state !== "yes" && <label className="guardian">Parent or guardian&apos;s name (required, the patient is under 18)<input value={guardian} onChange={(e) => setGuardian(e.target.value)} autoComplete="off" /></label>}
+          <div className="consentrow">
+            <button className="recbig" disabled={needGuardian} onClick={() => { agree(); p.onStart(); }}><Mic size={34} />Patient agreed. Start recording</button>
+            {c.state !== "yes" && <button className="btn" onClick={c.onNo}>Patient said no</button>}
+          </div>
+        </>}
+        {c && off && <div className="declined" role="status"><p><b>{c.state === "no" ? "The patient said no." : "The patient changed their mind."}</b> Write this slip by hand. Nothing will be recorded, no photos are read and nothing is sent to an AI.</p><div className="row"><button className="go" onClick={p.onHand}>Fill the slip by hand</button><button className="link" onClick={c.onReset}>The patient has now agreed</button></div></div>}
       </section>
       <section className="card" aria-label="Patient details"><h2>Patient</h2><p className="soft">You can fill this now, or while recording.</p>{p.patient}</section>
       {p.papers}
       <section aria-label="Other ways to start"><h2>Not recording?</h2>
-        <div className="row"><button type="button" className="btn" aria-expanded={showBox} onClick={() => setTyping(true)}>Type or paste notes</button><button type="button" className="btn" onClick={f.open}>Upload a recording</button>{p.photo}<button type="button" className="btn" onClick={p.onHand}>Fill the slip by hand</button></div>
+        {off ? null : <div className="row"><button type="button" className="btn" aria-expanded={showBox} onClick={gated(() => setTyping(true))}>Type or paste notes</button><button type="button" className="btn" onClick={gated(f.open)}>Upload a recording</button><span className="gatewrap" onClickCapture={(e) => { if (!yes) { e.preventDefault(); e.stopPropagation(); setAsking(true); } }}>{p.photo}</span><button type="button" className="btn" onClick={p.onHand}>Fill the slip by hand</button></div>}
+        {asking && !yes && !off && c && <div className="asking" role="group" aria-label="Patient's answer"><p><b>These send the words or photos to an AI.</b> {WORDING.en.text}</p>{c.minor && <label className="guardian">Parent or guardian&apos;s name<input value={guardian} onChange={(e) => setGuardian(e.target.value)} autoComplete="off" /></label>}<div className="row"><button className="go" disabled={needGuardian} onClick={() => { agree(); setAsking(false); }}>Patient agreed</button><button className="btn" onClick={() => { c.onNo(); setAsking(false); }}>Patient said no</button></div></div>}
+        {asking && yes && <p className="soft">Thank you. Now choose how to start.</p>}
         {f.input}
         {showBox && <div className="typed"><label htmlFor="typedwords">What was said</label><textarea id="typedwords" ref={box} rows={p.transcript ? 7 : 4} placeholder="Type or paste what was said, in any language" value={p.transcript} onChange={(e) => p.onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) p.onWrite(); }} />{p.transcript.trim() && <button className="go" onClick={p.onWrite}>Write the slip</button>}</div>}
       </section>
-      {!p.transcript && <section className="samples" aria-label="Sample visits"><h2>Trying Parchi for the first time?</h2><p className="soft">Open a sample visit. No real patient is involved.</p><div className="links">{SAMPLES.map((s, i) => <button key={s.title} className="link" onClick={() => p.onSample(i)} title={s.tests}>{s.title}</button>)}</div></section>}
+      {!p.transcript && !c && <section className="samples" aria-label="Sample visits"><h2>Trying Parchi for the first time?</h2><p className="soft">Open a sample visit. No real patient is involved.</p><div className="links">{SAMPLES.map((s, i) => <button key={s.title} className="link" onClick={() => p.onSample(i)} title={s.tests}>{s.title}</button>)}</div></section>}
     </main>
   );
 }

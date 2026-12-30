@@ -1,17 +1,20 @@
 // Gets visits to the server and keeps the doctor's own copy safe until the server has said so.
 import { Local, type Entry, type Theirs } from "./local";
+import type { Answer } from "./consent-text";
 import type { Visit } from "./types";
 
 export type Result =
   | { kind: "ok"; rev: number }
   | { kind: "conflict"; theirs: Theirs | null }
   | { kind: "offline" } | { kind: "signed_out" } | { kind: "refused" };
+export type ConsentSend = { visit: string; answer: Answer; by: "patient" | "guardian"; guardian?: string };
 export type Page = { visits: { rev: number; visit: Visit }[]; more: boolean };
 export type Api = {
   save(v: Visit, seen: number): Promise<Result>;
   search(q: string, page: number): Promise<Page | null>;
   one(id: string): Promise<Theirs | null>;
   have(ids: string[]): Promise<string[] | null>;
+  consent(c: ConsentSend): Promise<"ok" | "offline" | "refused">;
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -27,6 +30,9 @@ export const makeApi = (f: Fetch): Api => ({
   },
   async search(q, page) { try { const r = await f(`/api/visits?q=${encodeURIComponent(q)}&page=${page}`, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch { return null; } },
   async one(id) { try { const r = await f(`/api/visits?id=${encodeURIComponent(id)}`, { cache: "no-store" }); if (!r.ok) return null; const j = await r.json(); return { rev: j.rev, visit: j.visit, updatedAt: j.updatedAt }; } catch { return null; } },
+  async consent(c) {
+    try { const r = await f("/api/consent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) }); return r.ok ? "ok" : r.status === 400 || r.status === 403 ? "refused" : "offline"; } catch { return "offline"; }
+  },
   async have(ids) { try { const r = await f(`/api/visits?have=${ids.map(encodeURIComponent).join(",")}`, { cache: "no-store" }); return r.ok ? (await r.json()).have : null; } catch { return null; } },
 });
 export const httpApi: Api = makeApi((u, i) => fetch(u, i));
@@ -67,8 +73,8 @@ export class Sync {
     const on = () => this.flush(), hide = () => { if (document.visibilityState === "hidden") this.commit(); };
     addEventListener("online", on); document.addEventListener("visibilitychange", hide); addEventListener("pagehide", on);
     this.off = [() => removeEventListener("online", on), () => document.removeEventListener("visibilitychange", hide), () => removeEventListener("pagehide", on)];
-    this.beat = setInterval(() => { if (this.snap.pending || this.snap.offline) this.flush(); }, 30_000);
-    this.flush();
+    this.beat = setInterval(() => { if (this.snap.pending || this.snap.offline) this.flush(); void this.flushConsents(); }, 30_000);
+    this.flush(); void this.flushConsents();
   }
   stop() { this.off.forEach((f) => f()); clearInterval(this.beat); clearTimeout(this.timer); }
 
@@ -127,6 +133,18 @@ export class Sync {
     }
     if (!canKeepMine(e)) return;
     await this.local.patch(id, (x) => ({ ...x, seen: x.conflict!.rev, conflict: undefined })); await this.flush();
+  }
+
+  /** Record the patient's answer. If the internet is down it waits on this device and goes before the first AI call. */
+  async consent(c: ConsentSend) {
+    const q = (await this.local.getMeta<ConsentSend[]>("consents")) || [];
+    await this.local.setMeta("consents", [...q, c]); await this.flushConsents();
+  }
+  async flushConsents(): Promise<boolean> {
+    const q = (await this.local.getMeta<ConsentSend[]>("consents")) || [];
+    for (let i = 0; i < q.length; i++) { const r = await this.api.consent(q[i]); if (r === "offline") { await this.local.setMeta("consents", q.slice(i)); return false; } }
+    if (q.length) await this.local.setMeta("consents", []);
+    return true;
   }
 
   /** Visits from the whole clinic. Results are kept on this device too, so they open offline. */

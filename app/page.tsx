@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gate, useSession } from "@/components/Account";
+import { parseAge } from "@/components/Fields";
 import { History, LetterheadForm } from "@/components/Drawer";
 import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
 import { PaperList, PhotoButton, Trends } from "@/components/Papers";
@@ -29,19 +30,26 @@ const WHY: Record<string, string> = {
   size: "That's too long for one consultation. Keep it under about 4,000 words.",
   photo_size: "That photo is too large. Take it again a little further away.",
   photo_type: "That file isn't a photo I can read. Use a JPG or PNG.",
+  consent: "The patient hasn't agreed to the AI for this visit, so nothing is sent to it. Fill the slip by hand.",
   offline: "No internet. Your words are safe here. Fill the slip by hand, or press Write when you're back online.",
   failed: "The AI didn't answer properly. Press Write to try again. Your words are safe.",
 };
 class Fail extends Error {}
+/** Set by the page. Every AI call names its visit, waits for any consent still on the device to be sent, and is refused here, before the server, if the patient hasn't agreed. */
+const ai = { visit: () => "", before: async () => {}, allowed: () => true };
 async function call<T>(path: string, body: unknown): Promise<T> {
   let r: Response;
-  try { r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); } catch { throw new Fail("offline"); }
+  if (!ai.allowed()) throw new Fail("consent");
+  await ai.before();
+  try { r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-visit-id": ai.visit() }, body: JSON.stringify(body) }); } catch { throw new Fail("offline"); }
   const j = await r.json().catch(() => ({ error: "failed" }));
   if (!r.ok) throw new Fail(j.error || "failed");
   return j;
 }
 const why = (e: unknown) => WHY[(e as Error).message] || WHY.failed;
 
+/** Under 18 (or an age in months or days): a parent or guardian has to be the one who agrees. */
+const isMinor = (age: string) => { const a = parseAge(age); return "unit" in a && !!a.n && (a.unit !== "years" || Number(a.n) < 18); };
 const NORMALS = ["Chest clear", "Abdomen soft", "Throat normal", "No pallor", "No pedal oedema", "Heart sounds normal"];
 
 function Desk() {
@@ -80,6 +88,15 @@ function Desk() {
   const lr = useRef(last); lr.current = last;
   const run = useRef(0), chain = useRef<Promise<unknown>>(Promise.resolve()), recorder = useRef<Recorder | null>(null), pcm = useRef(new Map<string, Float32Array>());
   const update = useCallback((f: (v: Visit) => Visit) => { vr.current = f(vr.current); setV(vr.current); }, []);
+  // ---- consent: in a clinic, nothing goes to an AI until the patient has said yes ----
+  ai.visit = () => vr.current.id;
+  ai.allowed = () => !sync || vr.current.consent?.answer === "yes";
+  ai.before = async () => { if (sync) await sync.flushConsents(); };
+  const answer = (a: "yes" | "no" | "withdrawn", by: "patient" | "guardian" = "patient", guardian = "") => {
+    update((x) => ({ ...x, consent: { answer: a, by, ...(guardian ? { guardian } : {}), at: new Date().toISOString() } }));
+    sync?.consent({ visit: vr.current.id, answer: a, by, ...(guardian ? { guardian } : {}) });
+  };
+  const [sureWithdraw, setSureWithdraw] = useState(false);
 
   useEffect(() => {
     const cur = load<Visit | null>("current", null);
@@ -167,7 +184,9 @@ function Desk() {
       let code = "failed";
       for (let a = 0; a < 2; a++) {
         try {
-          const r = await fetch("/api/transcribe", { method: "POST", headers: { "content-type": "audio/wav", "x-lang": sp.current, "x-terms": terms.map(encodeURIComponent).join(",") }, body: wav(p) });
+          if (!ai.allowed()) throw new Fail("consent");
+          await ai.before();
+          const r = await fetch("/api/transcribe", { method: "POST", headers: { "content-type": "audio/wav", "x-visit-id": ai.visit(), "x-lang": sp.current, "x-terms": terms.map(encodeURIComponent).join(",") }, body: wav(p) });
           const j = await r.json().catch(() => ({ error: "failed" }));
           if (r.ok) {
             if (j.lang) setHeardAs(j.lang);
@@ -205,6 +224,7 @@ function Desk() {
     if (vr.current.transcript.trim() && !/^(\s*\[part \w+ not heard\]\s*)+$/.test(vr.current.transcript)) await write(from, head); else setNote((n) => n || "I didn't hear any speech. Check the microphone and try again.");
   }, [write, update]);
   const start = async () => {
+    if (!ai.allowed()) return;
     setNote("");
     early.current = { raw: null, words: words(vr.current.transcript), at: 0, count: 0, busy: false };
     const r = new Recorder(addClip, setLevel, () => { setNote("The microphone was disconnected. What was said so far is kept."); stop(); });
@@ -213,6 +233,14 @@ function Desk() {
   };
   const stop = () => { if (!recorder.current) return; recorder.current.stop(); recorder.current = null; setRec("off"); setLevel(0); finish(); };
   const pause = () => { if (recorder.current) { recorder.current.paused = !recorder.current.paused; setRec(recorder.current.paused ? "paused" : "on"); setLevel(0); } };
+  /** "Patient changed their mind": stop, delete audio that wasn't sent, clear the words. The slip stays. */
+  const withdraw = () => {
+    run.current++; listening.current = false;
+    if (recorder.current) { recorder.current.stop(); recorder.current = null; setRec("off"); setLevel(0); }
+    pcm.current.clear(); setClips([]); forgetVisit(vr.current.id); early.current = { raw: null, words: 0, at: 0, count: 0, busy: false };
+    answer("withdrawn"); update((x) => ({ ...x, transcript: "", papers: [] })); setBusy(""); setSureWithdraw(false);
+    setNote("The patient changed their mind. Recording stopped and the words were cleared. The slip stays; you can still fill it by hand.");
+  };
   const upload = async (f: File) => {
     setNote(""); setBusy("Reading the recording");
     try { const parts = await decodeFile(f); if (!parts.length) { setBusy(""); setNote("I didn't hear any speech in that file."); return; } parts.forEach(addClip); setBusy("Listening to the recording"); early.current.raw = null; await finish(); }
@@ -241,7 +269,9 @@ function Desk() {
     for (const f of files) {
       try {
         const jpeg = await shrink(f).catch(() => { throw new Fail("photo_type"); });
-        const r = await fetch("/api/papers", { method: "POST", headers: { "content-type": "image/jpeg" }, body: jpeg }).catch(() => { throw new Fail("offline"); });
+        if (!ai.allowed()) throw new Fail("consent");
+        await ai.before();
+        const r = await fetch("/api/papers", { method: "POST", headers: { "content-type": "image/jpeg", "x-visit-id": ai.visit() }, body: jpeg }).catch(() => { throw new Fail("offline"); });
         const j = await r.json().catch(() => ({ error: "failed" }));
         if (!r.ok) throw new Fail(j.error);
         if (vr.current.id !== visit) return setReading(false);
@@ -381,6 +411,7 @@ function Desk() {
         <nav>
           <button onClick={() => setPanel("history")}>Past visits</button>
           <button onClick={() => setPanel("letterhead")}>Letterhead</button>
+          {sync && v.consent?.answer === "yes" && !v.approvedAt && (sureWithdraw ? <><button className="danger" onClick={withdraw}>Yes, stop and clear the words</button><button onClick={() => setSureWithdraw(false)}>Cancel</button></> : <button onClick={() => setSureWithdraw(true)}>Patient changed their mind</button>)}
           {!v.approvedAt && !empty && <button className="newp" disabled={working} onClick={() => { undoable("Started a new patient"); fresh(); }}>New patient</button>}
         </nav>
       </header>
@@ -391,7 +422,7 @@ function Desk() {
       {v.approvedAt ? (
         <Slip v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
       ) : stage === "start" ? (
-        <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} />
+        <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} consent={sync ? { state: v.consent?.answer ?? "unknown", minor: isMinor(v.patient.age), onYes: (by, g) => answer("yes", by, g), onNo: () => answer("no"), onReset: () => update((x) => ({ ...x, consent: undefined })) } : undefined} />
       ) : stage === "live" ? (
         <Live speaks={speaks} patient={patientStrip} transcript={v.transcript} paused={rec === "paused"} level={level} waiting={clips.some((c) => c.state !== "failed")} note={note} onStop={stop} onPause={pause} />
       ) : (

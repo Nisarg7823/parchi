@@ -3,7 +3,7 @@ import { askJson, fail, failFrom, reply } from "@/lib/llm";
 import { gate } from "@/lib/server/gate";
 export const maxDuration = 60;
 export async function POST(req: Request) {
-  const g = await gate(req, { per: 12 }); if (g instanceof Response) return g;
+  const g = await gate(req, { per: 12, consent: true }); if (g instanceof Response) return g;
   try {
     const b = await req.arrayBuffer();
     if (b.byteLength < 500 || b.byteLength > 4_000_000) return fail(413, "photo_size");

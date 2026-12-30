@@ -72,6 +72,8 @@ export class Local {
       if (e.seq === seq) s.outbox.delete(id); else s.outbox.put({ ...e, seen: rev, sent: undefined });
     });
   }
+  /** Remove these visits from this device: copies, anything waiting to send. */
+  erase = (ids: string[]) => this.tx(["visits", "outbox"], "readwrite", (s) => { for (const id of ids) { s.visits.delete(id); s.outbox.delete(id); } });
   getMeta = <T,>(k: string) => this.tx(["meta"], "readonly", async (s) => (await wrap<{ k: string; v: T } | undefined>(s.meta.get(k)))?.v);
   setMeta = (k: string, v: unknown) => this.tx(["meta"], "readwrite", (s) => { s.meta.put({ k, v }); });
 }

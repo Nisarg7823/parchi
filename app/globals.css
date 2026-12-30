@@ -367,3 +367,8 @@ mark,q{background:var(--hi)}
 .sides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.side{border:1px solid var(--line);border-radius:var(--r);padding:12px}.side h3{font-size:16px}.side ul{margin-top:6px;padding-left:18px;list-style:disc}
 .actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
 @media (max-width:700px){.sides{grid-template-columns:1fr}.banner{padding:8px 12px}}
+/* ---- 2.0: consent ---- */
+.consentrow{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}.consentrow .recbig{flex:1 1 280px}.consentrow .btn{min-height:56px}
+.guardian{display:flex;flex-direction:column;gap:4px;font-weight:600}
+.asking,.declined{background:var(--amberbg);border:1px solid var(--amberline);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.gatewrap{display:inline-flex}.tick{display:flex;gap:8px;align-items:center;min-height:44px}
