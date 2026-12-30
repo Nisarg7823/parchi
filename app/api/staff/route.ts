@@ -1,5 +1,6 @@
 import { fail } from "@/lib/llm";
 import { asPerson, asServer } from "@/lib/server/db";
+import { signUpOpen, TRIAL } from "@/lib/server/mode";
 import { gate } from "@/lib/server/gate";
 import { EMAIL, newPassword } from "@/lib/server/people";
 import { adminClient } from "@/lib/server/session";
@@ -19,6 +20,7 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => null);
   const name = typeof b?.name === "string" ? b.name.trim() : "", email = typeof b?.email === "string" ? b.email.trim().toLowerCase() : "", role = b?.role;
   if (!name || name.length > 80 || !EMAIL.test(email) || (role !== "doctor" && role !== "assistant")) return fail(400, "invalid");
+  if (signUpOpen() && (await asPerson(g.me!.id, (run) => run("select 1 from public.staff where active"))).length >= TRIAL.people) return fail(409, "full");
   const password = newPassword(), admin = adminClient();
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { must_change: true } });
   if (error || !data.user) return fail(409, "email_taken");

@@ -127,7 +127,7 @@ describe("staff", () => {
 
 describe("clinic mode never falls back to demo", () => {
   const routes = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? routes(p) : f === "route.ts" ? [p] : []; });
-  const all = routes("app/api"), open = ["auth/sign-in", "auth/sign-out", "auth/showcase", "health", "report"];
+  const all = routes("app/api"), open = ["auth/sign-in", "auth/sign-out", "auth/showcase", "auth/sign-up", "health", "report"];
   it("every API route starts with the gate (or is sign-in, sign-out, health or report)", () => {
     expect(all.length).toBeGreaterThan(8);
     for (const f of all) { if (open.some((o) => f.includes(`api/${o}/`))) continue; expect(readFileSync(f, "utf8"), f).toMatch(/gate\(|whoAmI\(/); }

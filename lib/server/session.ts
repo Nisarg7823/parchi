@@ -3,9 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
 import { asPerson } from "./db";
 import { fail } from "../llm";
+import { isShared } from "./mode";
 
 export type Role = "owner" | "doctor" | "assistant";
-export type Me = { id: string; clinic: string; role: Role; name: string; mustChange: boolean };
+export type Me = { id: string; clinic: string; role: Role; name: string; mustChange: boolean; shared?: boolean };
 
 const local = (req: Request) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.get("x-forwarded-host") || req.headers.get("host") || "");
 
@@ -44,5 +45,5 @@ export async function whoAmI(req: Request): Promise<Me | Response> {
   } catch { return fail(503, "database"); }
   if (!row) return fail(401, "signed_out");
   const meta = (claims as { user_metadata?: { must_change?: boolean } }).user_metadata;
-  return { id: claims.sub, clinic: row.clinic_id, role: row.role, name: row.name, mustChange: meta?.must_change === true };
+  return { id: claims.sub, clinic: row.clinic_id, role: row.role, name: row.name, mustChange: meta?.must_change === true, ...(isShared(claims.email) ? { shared: true } : {}) };
 }

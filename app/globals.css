@@ -397,3 +397,4 @@ p.err[role=alert]{color:var(--redink);background:var(--redbg);border-radius:var(
 .acct .deskl{padding:0 12px;min-height:44px;display:inline-flex;align-items:center;font-weight:600;color:var(--soft);text-decoration:none;border-radius:var(--r)}.acct .deskl:hover{background:var(--greenbg)}
 .acts .pick{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.acts .pick label{display:grid;gap:4px;font-weight:600;font-size:15px}.acts .pick input{min-height:44px;border:1px solid var(--edge);border-radius:var(--r);padding:0 10px;background:#fff;color:var(--ink);font-size:16px}
 .quick{display:grid;gap:10px;padding-bottom:18px;border-bottom:1px solid var(--line)}.quick p{margin:0}.quick button{min-height:48px}
+.quick.join{padding:18px 0 0;border-bottom:0;border-top:1px solid var(--line)}

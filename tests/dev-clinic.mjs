@@ -15,7 +15,7 @@ export async function devClinic({ authPort = 4020, dbPort = 5499 } = {}) {
     const id = auth.add(`${key}@clinic.test`, PASSWORD); people[key] = { id, email: `${key}@clinic.test`, password: PASSWORD };
     await db.exec(`insert into auth.users values ('${id}') on conflict do nothing; insert into public.staff (user_id, clinic_id, role, name) values ('${id}', '${CLINIC}', '${role}', '${name}');`);
   }
-  return { auth, db, people, env: { PARCHI_MODE: "clinic", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "test-publishable", SUPABASE_SECRET_KEY: "test-secret", DATABASE_URL: `postgres://postgres@127.0.0.1:${dbPort}/postgres`, SHOWCASE_DOCTOR: `${people.doctor.email}:${PASSWORD}`, SHOWCASE_ASSISTANT: `${people.assistant.email}:${PASSWORD}` }, stop: async () => { await started.stop(); await auth.stop(); } };
+  return { auth, db, people, env: { PARCHI_MODE: "clinic", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "test-publishable", SUPABASE_SECRET_KEY: "test-secret", DATABASE_URL: `postgres://postgres@127.0.0.1:${dbPort}/postgres`, SIGN_UP: "open", SHOWCASE_DOCTOR: `${people.doctor.email}:${PASSWORD}`, SHOWCASE_ASSISTANT: `${people.assistant.email}:${PASSWORD}` }, stop: async () => { await started.stop(); await auth.stop(); } };
 }
 // One command for the whole thing. AI and speech use the keys in .env.local, exactly as "npm run dev" does.
 if (process.argv[1]?.endsWith("dev-clinic.mjs")) {

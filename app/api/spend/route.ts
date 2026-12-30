@@ -1,6 +1,7 @@
 import { fail } from "@/lib/llm";
 import { asPerson, asServer } from "@/lib/server/db";
 import { gate } from "@/lib/server/gate";
+import { signUpOpen } from "@/lib/server/mode";
 export const dynamic = "force-dynamic";
 
 /** Owner only. Today's and this month's spend for each doctor, and the daily limit. Dollars to two places. */
@@ -20,6 +21,7 @@ export async function GET(req: Request) {
 /** { dailyUsd } for each doctor: from $1 to $50. The whole app has its own, higher limit that only the server's settings change. */
 export async function PUT(req: Request) {
   const g = await gate(req, { roles: ["owner"] }); if (g instanceof Response) return g;
+  if (signUpOpen()) return fail(403, "trial"); // anyone can be an owner on this copy, so an owner can't raise the limit
   const b = await req.json().catch(() => null), usd = Number(b?.dailyUsd);
   if (!Number.isFinite(usd) || usd < 1 || usd > 50) return fail(400, "invalid");
   try { await asServer((run) => run("update public.clinics set daily_limit_micros = $1 where id = $2", [Math.round(usd * 1e6), g.me!.clinic])); return Response.json({ ok: true }); }

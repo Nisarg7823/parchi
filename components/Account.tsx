@@ -7,7 +7,9 @@ import { canKeepMine, label, Sync } from "@/lib/sync";
 import type { Visit } from "@/lib/types";
 
 export type Me = { id: string; clinic: string; role: "owner" | "doctor" | "assistant"; name: string; mustChange: boolean };
-type State = { s: "loading" } | { s: "demo" } | { s: "unset" } | { s: "out" } | { s: "offline" } | { s: "in"; me: Me; offline?: boolean; showcase?: boolean };
+type Note = "showcase" | "trial" | "";
+const NOTE = { showcase: "Demo clinic, open to anyone. Don't enter real patients.", trial: "Trial copy. Only you and your staff can see this clinic. Don't enter real patients." };
+type State = { s: "loading" } | { s: "demo" } | { s: "unset" } | { s: "out" } | { s: "offline" } | { s: "in"; me: Me; offline?: boolean; note?: Note };
 /** What the page needs to know: which mode, who, and (in clinic mode) the engine that saves visits. Demo mode has no engine. */
 export const SessionCtx = createContext<{ me: Me | null; sync: Sync | null }>({ me: null, sync: null });
 export const useSession = () => useContext(SessionCtx);
@@ -28,10 +30,11 @@ export function Gate({ children }: { children: React.ReactNode }) {
       if (r.status === 401) { localStorage.removeItem(WHO); return setSt({ s: "out" }); }
       const j = await r.json();
       if (j.mode === "demo") return setSt({ s: "demo" });
-      localStorage.setItem(WHO, JSON.stringify({ me: j.me, at: Date.now(), showcase: j.showcase === true }));
-      setSt({ s: "in", me: j.me, showcase: j.showcase === true });
+      const note: Note = j.showcase ? "showcase" : j.trial ? "trial" : "";
+      localStorage.setItem(WHO, JSON.stringify({ me: j.me, at: Date.now(), note }));
+      setSt({ s: "in", me: j.me, note });
     } catch {
-      try { const w = JSON.parse(localStorage.getItem(WHO) || "null"); if (w && Date.now() - w.at < DAY) return setSt({ s: "in", me: w.me, offline: true, showcase: w.showcase === true }); } catch { /* nothing remembered */ }
+      try { const w = JSON.parse(localStorage.getItem(WHO) || "null"); if (w && Date.now() - w.at < DAY) return setSt({ s: "in", me: w.me, offline: true, note: w.note }); } catch { /* nothing remembered */ }
       setSt({ s: "offline" });
     }
   }, []);
@@ -43,16 +46,16 @@ export function Gate({ children }: { children: React.ReactNode }) {
   if (st.s === "offline") return <Card title="No internet"><p>Connect to the internet to sign in. Once you have signed in, Parchi opens without internet for a day.</p><button className="go" onClick={() => { setSt({ s: "loading" }); ask(); }}>Try again</button></Card>;
   if (st.s === "out") return <SignIn onDone={ask} />;
   if (st.me.mustChange) return <NewPassword onDone={ask} />;
-  return <Signed me={st.me} showcase={st.showcase} offline={st.offline} onOut={() => setSt({ s: "out" })}>{children}</Signed>;
+  return <Signed me={st.me} note={st.note} offline={st.offline} onOut={() => setSt({ s: "out" })}>{children}</Signed>;
 }
 
 /** Signed in: this person's own storage, the engine that saves their visits, the status in the header, and the questions only they can answer. */
-function Signed({ me, offline, showcase, onOut, children }: { me: Me; offline?: boolean; showcase?: boolean; onOut: () => void; children: React.ReactNode }) {
+function Signed({ me, offline, note, onOut, children }: { me: Me; offline?: boolean; note?: Note; onOut: () => void; children: React.ReactNode }) {
   useMemo(() => setScope(me.id), [me.id]); // before the page reads anything
   const sync = useMemo(() => new Sync(Local.forPerson(me.id)), [me.id]);
   useEffect(() => { sync.start(); return () => sync.stop(); }, [sync]);
   const ctx = useMemo(() => ({ me, sync }), [me, sync]);
-  return <SessionCtx.Provider value={ctx}>{showcase && <div className="acct demo noprint" role="note">Demo clinic, open to anyone. Don&apos;t enter real patients.</div>}<Strip me={me} offline={offline} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
+  return <SessionCtx.Provider value={ctx}>{note && <div className="acct demo noprint" role="note">{NOTE[note]}</div>}<Strip me={me} offline={offline} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
 }
 
 function Migrate({ sync }: { sync: Sync }) {
@@ -96,6 +99,8 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 function SignIn({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [quick, setQuick] = useState<string[]>([]);
   useEffect(() => { fetch("/api/auth/showcase", { cache: "no-store" }).then((r) => r.json()).then((j) => setQuick(Array.isArray(j.roles) ? j.roles : [])).catch(() => {}); }, []);
+  const [canJoin, setCanJoin] = useState(false), [joining, setJoining] = useState(false);
+  useEffect(() => { fetch("/api/auth/sign-up", { cache: "no-store" }).then((r) => r.json()).then((j) => setCanJoin(j.open === true)).catch(() => {}); }, []);
   const tap = async (role: string) => { setBusy(true); setErr(""); const r = await post("/api/auth/showcase", { role }); setBusy(false); if (r.ok) onDone(); else setErr(r.status === 0 ? "No internet. Connect and try again." : "The demo login isn't working right now. Try again in a minute."); };
   const go = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr("");
@@ -104,6 +109,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
     if (r.ok) return onDone();
     setErr(r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : r.status === 0 ? "No internet. Connect and try again." : r.status === 401 ? "The email or password isn't right." : "Parchi can't reach its server. Try again in a minute.");
   };
+  if (joining) return <SignUp onDone={onDone} onBack={() => setJoining(false)} />;
   return (
     <Card title="Sign in">
       {quick.length > 0 && <section className="quick" aria-label="Try the demo clinic">
@@ -117,7 +123,36 @@ function SignIn({ onDone }: { onDone: () => void }) {
         {err && <p className="err" role="alert">{err}</p>}
         <button className="go" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <p className="help">Your clinic owner gives you your first password. There is no sign-up here.</p>
+      <p className="help">Joining a clinic that already uses Parchi? Its owner gives you your first password.{canJoin ? "" : " There is no sign-up here."}</p>
+      {canJoin && <div className="quick join"><p><b>New to Parchi?</b></p><button className="plain" disabled={busy} onClick={() => setJoining(true)}>Create your own clinic</button></div>}
+    </Card>
+  );
+}
+
+/** A new clinic, with this person as its owner. */
+function SignUp({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const [f, setF] = useState({ clinic: "", name: "", email: "", password: "" }), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr("");
+    if (f.password.length < 10) return setErr("Use a password of at least 10 characters.");
+    setBusy(true); const r = await post("/api/auth/sign-up", f); setBusy(false);
+    if (r.ok) return onDone();
+    setErr(r.status === 0 ? "No internet. Connect and try again." : r.status === 409 ? "That email already has an account. Go back and sign in." : r.status === 429 ? (r.j.error === "full" ? "No more new clinics today. Try again tomorrow." : "Too many tries. Wait 15 minutes, then try again.") : r.status === 400 ? (r.j.error === "weak" ? "That password is too easy to guess. Try a longer one." : "Check the clinic, name and email.") : "Parchi can't reach its server. Try again in a minute.");
+  };
+  return (
+    <Card title="Create your clinic">
+      <p className="help">You will be its owner, and you can add doctors and front desk staff. This is a trial: <b>don&apos;t enter real patients.</b></p>
+      <form className="form" onSubmit={go}>
+        <label>Clinic&apos;s name<input required maxLength={80} autoFocus value={f.clinic} onChange={set("clinic")} /></label>
+        <label>Your name<input required maxLength={80} autoComplete="name" placeholder="Dr. A. Mehta" value={f.name} onChange={set("name")} /></label>
+        <label>Email<input required type="email" autoComplete="username" value={f.email} onChange={set("email")} /></label>
+        <label>Password (at least 10 characters)<input required type="password" autoComplete="new-password" value={f.password} onChange={set("password")} /></label>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="go" disabled={busy}>{busy ? "Creating…" : "Create clinic"}</button>
+      </form>
+      <p className="help">Keep your password safe. Parchi can&apos;t email you a new one yet.</p>
+      <button className="link" onClick={onBack}>Back to sign in</button>
     </Card>
   );
 }
@@ -174,7 +209,7 @@ function ClinicPanel({ me, sync, onClose }: { me: Me; sync: Sync; onClose: () =>
     e.preventDefault(); setBusy(true); setErr("");
     const r = await post("/api/staff", f); setBusy(false);
     if (r.ok) { setShown({ who: f.name, password: r.j.password }); setF({ name: "", email: "", role: "doctor" }); load(); }
-    else setErr(r.status === 409 ? "That email already has an account." : r.status === 400 ? "Check the name, email and role." : "Couldn't add them. Try again.");
+    else setErr(r.status === 409 ? (r.j.error === "full" ? "A trial clinic can have 5 people. Remove someone first." : "That email already has an account.") : r.status === 400 ? "Check the name, email and role." : "Couldn't add them. Try again.");
   };
   const act = async (p: Person, action: "reset" | "remove") => {
     setSure(""); setErr("");
@@ -267,7 +302,7 @@ function Spending() {
   const [d, setD] = useState<{ limit: number; doctors: { name: string; today: number; month: number }[] } | null>(null), [lim, setLim] = useState(""), [msg, setMsg] = useState("");
   const load = useCallback(async () => { try { const r = await fetch("/api/spend", { cache: "no-store" }); if (r.ok) { const j = await r.json(); setD(j); setLim(String(j.limit)); } } catch { /* offline: nothing to show */ } }, []);
   useEffect(() => { load(); }, [load]);
-  const save = async (e: React.FormEvent) => { e.preventDefault(); setMsg(""); const r = await fetch("/api/spend", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ dailyUsd: Number(lim) }) }).catch(() => null); setMsg(r?.ok ? "Saved." : "Use a number from 1 to 50."); if (r?.ok) load(); };
+  const save = async (e: React.FormEvent) => { e.preventDefault(); setMsg(""); const r = await fetch("/api/spend", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ dailyUsd: Number(lim) }) }).catch(() => null); setMsg(r?.ok ? "Saved." : r?.status === 403 ? "The limit is fixed at $1 a day during the trial." : "Use a number from 1 to 50."); if (r?.ok) load(); };
   const $ = (n: number) => `$${n.toFixed(2)}`;
   return (
     <>

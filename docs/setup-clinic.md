@@ -64,3 +64,9 @@ For interviewers or visitors. Anyone with the link can go in, and all visitors s
 3. Add both to the showcase project on Vercel and deploy. The login screen now has "Log in as doctor" and "Log in as front desk assistant".
 
 There is no owner button, visitors can't change the shared passwords, and each doctor's daily AI limit still applies. To turn the buttons off, remove the two settings and deploy again.
+
+## Optional: let people sign up
+
+Set `SIGN_UP=open` and deploy. The login screen gets "Create your own clinic". Each sign-up makes a separate, empty clinic that nobody else can see. Limits: $1 of AI a day for each doctor, 5 people in a clinic, 20 new clinics a day (`TRIAL` in `lib/server/mode.ts`), and the whole app's daily limit still applies.
+
+Emails are not checked, and there is no "forgot password" email yet: that needs an email service connected to Supabase. Until then, reset a password under Authentication, Users in Supabase. Keep Supabase's own sign-ups turned **off**: Parchi makes the accounts itself, with the limits above. Remove the setting to close sign-up; existing clinics keep working.

@@ -11,4 +11,9 @@ export function showcase(role: ShowcaseRole): { email: string; password: string 
   return clinicMode() && i > 0 && i < v.length - 1 ? { email: v.slice(0, i).trim().toLowerCase(), password: v.slice(i + 1) } : null;
 }
 export const showcaseRoles = () => (["doctor", "assistant"] as const).filter((r) => showcase(r));
+/** SIGN_UP=open lets anyone make their own clinic. Off otherwise. Nobody checks who they are, so what they can spend and add is kept small. */
+export const signUpOpen = () => clinicMode() && process.env.SIGN_UP === "open";
+export const TRIAL = { dailyUsd: 1, people: 5, clinicsPerDay: 20 };
+/** One of the shared one-tap accounts, by its email. */
+export const isShared = (email: unknown) => typeof email === "string" && (["doctor", "assistant"] as const).some((r) => showcase(r)?.email === email.toLowerCase());
 export const missing = () => SETTINGS.filter((k) => !process.env[k]);
