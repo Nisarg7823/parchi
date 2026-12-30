@@ -31,20 +31,23 @@ const WHY: Record<string, string> = {
   size: "That's too long for one consultation. Keep it under about 4,000 words.",
   photo_size: "That photo is too large. Take it again a little further away.",
   photo_type: "That file isn't a photo I can read. Use a JPG or PNG.",
+  daily_limit: "Today's AI limit is used up. You can still write slips by hand. It starts again at midnight.",
   consent: "The patient hasn't agreed to the AI for this visit, so nothing is sent to it. Fill the slip by hand.",
   offline: "No internet. Your words are safe here. Fill the slip by hand, or press Write when you're back online.",
   failed: "The AI didn't answer properly. Press Write to try again. Your words are safe.",
 };
 class Fail extends Error {}
 /** Set by the page. Every AI call names its visit, waits for any consent still on the device to be sent, and is refused here, before the server, if the patient hasn't agreed. */
-const ai = { visit: () => "", before: async () => {}, allowed: () => true };
-async function call<T>(path: string, body: unknown): Promise<T> {
+const ai = { visit: () => "", before: async () => {}, allowed: () => true, used: (_n: number | null) => {} };
+const usedOf = (r: Response) => { const h = r.headers.get("x-ai-used"); ai.used(h === null ? null : Number(h)); };
+async function call<T>(path: string, body: unknown, extra: Record<string, string> = {}): Promise<T> {
   let r: Response;
   if (!ai.allowed()) throw new Fail("consent");
   await ai.before();
-  try { r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-visit-id": ai.visit() }, body: JSON.stringify(body) }); } catch { throw new Fail("offline"); }
+  try { r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-visit-id": ai.visit(), ...extra }, body: JSON.stringify(body) }); } catch { throw new Fail("offline"); }
   const j = await r.json().catch(() => ({ error: "failed" }));
-  if (!r.ok) throw new Fail(j.error || "failed");
+  if (!r.ok) { if (j.error === "daily_limit") ai.used(1); throw new Fail(j.error || "failed"); }
+  usedOf(r);
   return j;
 }
 const why = (e: unknown) => WHY[(e as Error).message] || WHY.failed;
@@ -97,7 +100,9 @@ function Desk() {
     update((x) => ({ ...x, consent: { answer: a, by, ...(guardian ? { guardian } : {}), at: new Date().toISOString() } }));
     sync?.consent({ visit: vr.current.id, answer: a, by, ...(guardian ? { guardian } : {}) });
   };
-  const [sureWithdraw, setSureWithdraw] = useState(false);
+  const [sureWithdraw, setSureWithdraw] = useState(false), [used, setUsed] = useState(0);
+  ai.used = (n) => { if (n !== null) setUsed(n); };
+  useEffect(() => { if (sync) fetch("/api/usage", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => j && setUsed(j.used)).catch(() => {}); }, [sync]);
 
   useEffect(() => {
     const cur = load<Visit | null>("current", null);
@@ -150,7 +155,7 @@ function Desk() {
     if (!listening.current || e.busy || !timeForDraft(now, e)) return;
     const visit = vr.current.id;
     Object.assign(e, { busy: true, words: now.words, at: now.at, count: e.count + 1 });
-    try { const raw = await call<{ lines?: unknown[]; meds?: unknown[] }>("/api/draft", { transcript: t, last: lr.current }); if (visit === vr.current.id && (raw.lines?.length || raw.meds?.length)) e.raw = raw; }
+    try { const raw = await call<{ lines?: unknown[]; meds?: unknown[] }>("/api/draft", { transcript: t, last: lr.current }, { "x-draft": "early" }); if (visit === vr.current.id && (raw.lines?.length || raw.meds?.length)) e.raw = raw; }
     catch { e.count = 99; } // over the limit or offline: stop trying until the next recording
     e.busy = false;
   }, []);
@@ -190,6 +195,7 @@ function Desk() {
           const r = await fetch("/api/transcribe", { method: "POST", headers: { "content-type": "audio/wav", "x-visit-id": ai.visit(), "x-lang": sp.current, "x-terms": terms.map(encodeURIComponent).join(",") }, body: wav(p) });
           const j = await r.json().catch(() => ({ error: "failed" }));
           if (r.ok) {
+            usedOf(r);
             if (j.lang) setHeardAs(j.lang);
             pcm.current.delete(id); forget(id); setClips((c) => c.filter((x) => x.id !== id));
             update((x) => ({ ...x, transcript: x.transcript.includes(mark) ? x.transcript.replace(mark, j.text) : [x.transcript.trim(), j.text].filter(Boolean).join(" ") }));
@@ -274,7 +280,8 @@ function Desk() {
         await ai.before();
         const r = await fetch("/api/papers", { method: "POST", headers: { "content-type": "image/jpeg", "x-visit-id": ai.visit() }, body: jpeg }).catch(() => { throw new Fail("offline"); });
         const j = await r.json().catch(() => ({ error: "failed" }));
-        if (!r.ok) throw new Fail(j.error);
+        if (!r.ok) { if (j.error === "daily_limit") ai.used(1); throw new Fail(j.error); }
+        usedOf(r);
         if (vr.current.id !== visit) return setReading(false);
         const got = readPaper(j), who = vr.current.patient.name;
         if (got.note) notes.push(got.note);
@@ -416,6 +423,7 @@ function Desk() {
           {!v.approvedAt && !empty && <button className="newp" disabled={working} onClick={() => { undoable("Started a new patient"); fresh(); }}>New patient</button>}
         </nav>
       </header>
+      {sync && used >= 0.8 && <div className={"banner noprint " + (used >= 1 ? "limit" : "")} role="status">{used >= 1 ? WHY.daily_limit : "80% of today's AI limit is used."}</div>}
       {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
       {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); sync?.event("opened", x.id); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
       {panel === "log" && <VisitLog id={v.id} onClose={() => setPanel("")} />}

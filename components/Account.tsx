@@ -198,6 +198,7 @@ function ClinicPanel({ me, sync, onClose }: { me: Me; sync: Sync; onClose: () =>
         <button className="go" disabled={busy}>Add person</button>
       </form>
       <p className="help">Removing someone stops their access on their next tap.</p>
+      <Spending />
       <Activity />
       <Erase sync={sync} />
     </Modal>
@@ -248,6 +249,26 @@ function Activity() {
         {[...byPerson].map(([n, a]) => <p key={n}><b>{n}</b>: {a.join(", ")}</p>)}
         {!data.events.length && <p className="help">Nothing recorded on this day.</p>}
         <ul className="visits staff">{data.events.map((e, i) => <li key={i}><span><b>{e.name || "Unknown"}</b> {SAY[e.action] || e.action}{e.patient ? <> · {e.patient}</> : null}</span><span className="soft">{new Date(e.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span></li>)}</ul>
+      </>}
+    </>
+  );
+}
+
+/** Today's and this month's AI spend for each doctor, and the daily limit each may use. */
+function Spending() {
+  const [d, setD] = useState<{ limit: number; doctors: { name: string; today: number; month: number }[] } | null>(null), [lim, setLim] = useState(""), [msg, setMsg] = useState("");
+  const load = useCallback(async () => { try { const r = await fetch("/api/spend", { cache: "no-store" }); if (r.ok) { const j = await r.json(); setD(j); setLim(String(j.limit)); } } catch { /* offline: nothing to show */ } }, []);
+  useEffect(() => { load(); }, [load]);
+  const save = async (e: React.FormEvent) => { e.preventDefault(); setMsg(""); const r = await fetch("/api/spend", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ dailyUsd: Number(lim) }) }).catch(() => null); setMsg(r?.ok ? "Saved." : "Use a number from 1 to 50."); if (r?.ok) load(); };
+  const $ = (n: number) => `$${n.toFixed(2)}`;
+  return (
+    <>
+      <h3>AI spending</h3>
+      {d && <>
+        <ul className="visits staff">{d.doctors.map((x) => <li key={x.name}><span><b>{x.name}</b></span><span>today {$(x.today)} · this month {$(x.month)}</span></li>)}</ul>
+        <form className="form" onSubmit={save}><label>Daily limit for each doctor, in US dollars (1 to 50)<input inputMode="decimal" value={lim} onChange={(e) => setLim(e.target.value.replace(/[^\d.]/g, ""))} /></label><button className="btn">Save limit</button></form>
+        {msg && <p role="status" className="help"><b>{msg}</b></p>}
+        <p className="help">At 80% doctors are told. Past the limit, speech and the slip can run a little longer so a visit is never cut off; everything else stops. Writing by hand, approving and printing always work. It starts again at midnight India time.</p>
       </>}
     </>
   );

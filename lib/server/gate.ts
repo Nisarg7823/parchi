@@ -26,6 +26,5 @@ export async function gate(req: Request, o: Options = {}): Promise<{ me: Me | nu
       if (c?.answer !== "yes") return fail(403, "no_consent");
     } catch { return fail(503, "database"); }
   }
-  const no = o.per ? guard(req, o.per) : null;
-  return no || { me };
+  return { me }; // the per-minute limit is kept by the database together with the spending cap
 }
