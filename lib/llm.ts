@@ -143,9 +143,13 @@ export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: str
 
 // ---- request guard: the link is public and the keys are not ----
 const hits = new Map<string, number[]>();
-export function guard(req: Request, perMinute: number): Response | null {
+/** A request that names another site as its origin is refused. */
+export function sameOrigin(req: Request): boolean {
   const o = req.headers.get("origin"), h = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  if (o && h && new URL(o).host !== h) return fail(403, "origin");
+  return !(o && h && new URL(o).host !== h);
+}
+export function guard(req: Request, perMinute: number): Response | null {
+  if (!sameOrigin(req)) return fail(403, "origin");
   const k = (req.headers.get("x-forwarded-for") || "local").split(",")[0] + new URL(req.url).pathname, now = Date.now();
   const a = (hits.get(k) || []).filter((t) => now - t < 60_000);
   if (a.length >= perMinute) return fail(429, "slow_down");

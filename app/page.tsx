@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Gate } from "@/components/Account";
 import { History, LetterheadForm } from "@/components/Drawer";
 import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
 import { PaperList, PhotoButton, Trends } from "@/components/Papers";
@@ -43,7 +44,7 @@ const why = (e: unknown) => WHY[(e as Error).message] || WHY.failed;
 
 const NORMALS = ["Chest clear", "Abdomen soft", "Throat normal", "No pallor", "No pedal oedema", "Heart sounds normal"];
 
-export default function Page() {
+function Desk() {
   const [ready, setReady] = useState(false);
   const [v, setV] = useState<Visit>(blankVisit);
   const [last, setLast] = useState<Visit | undefined>();
@@ -411,3 +412,5 @@ export default function Page() {
     </>
   );
 }
+
+export default function Page() { return <Gate><Desk /></Gate>; }

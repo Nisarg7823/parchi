@@ -4,7 +4,7 @@ import { measure } from "@/lib/measure";
 import { wipe } from "@/lib/store";
 import type { Letterhead, Visit } from "@/lib/types";
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const d = useRef<HTMLDialogElement>(null);
   useEffect(() => { d.current?.showModal(); }, []);
   return <dialog ref={d} onClose={onClose} onClick={(e) => { if (e.target === d.current) d.current?.close(); }} aria-label={title}><div className="dlg"><div className="dlghead"><h2>{title}</h2><button className="x" aria-label="Close" onClick={() => d.current?.close()}>×</button></div>{children}</div></dialog>;

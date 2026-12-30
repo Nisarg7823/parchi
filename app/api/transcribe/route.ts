@@ -1,9 +1,10 @@
 import { SPOKEN, type Spoken } from "@/lib/spoken";
 import { ASR_PROMPT } from "@/lib/prompts";
-import { fail, failFrom, guard, transcribe } from "@/lib/llm";
+import { fail, failFrom, transcribe } from "@/lib/llm";
+import { gate } from "@/lib/server/gate";
 export const maxDuration = 60;
 export async function POST(req: Request) {
-  const no = guard(req, 40); if (no) return no;
+  const g = await gate(req, { per: 40 }); if (g instanceof Response) return g;
   try {
     const wav = await req.arrayBuffer();
     if (wav.byteLength < 1000 || wav.byteLength > 1_200_000) return fail(413, "size");

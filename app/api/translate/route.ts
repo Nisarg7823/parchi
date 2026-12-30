@@ -1,9 +1,10 @@
 import { TRANSLATE_PROMPT, TRANSLATE_SCHEMA } from "@/lib/prompts";
 import { LANGS, type Lang } from "@/lib/slip";
-import { askJson, fail, failFrom, guard, reply } from "@/lib/llm";
+import { askJson, fail, failFrom, reply } from "@/lib/llm";
+import { gate } from "@/lib/server/gate";
 export const maxDuration = 60;
 export async function POST(req: Request) {
-  const no = guard(req, 20); if (no) return no;
+  const g = await gate(req, { per: 20 }); if (g instanceof Response) return g;
   try {
     const { lines, lang } = await req.json();
     if (!Array.isArray(lines) || !lines.length || lines.length > 25 || !(lang in LANGS) || JSON.stringify(lines).length > 6000) return fail(413, "size");
