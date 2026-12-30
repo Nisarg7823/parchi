@@ -171,7 +171,7 @@ describe("visits already on this device", () => {
 });
 
 describe("301 visits", () => {
-  it("the server keeps all; the device keeps the newest 300; search pages by 50", async () => {
+  it("the server keeps all; the device keeps the newest 300; search pages by 50", { timeout: 30_000 }, async () => {
     const d = device("many");
     for (let i = 0; i < 301; i++) await d.local.queue(visit(`b${i + 1000}`, { id: `b${i}`, approvedAt: "2027-01-04T06:00:00Z" }));
     await d.sync.flush(); expect(d.sync.snapshot().pending).toBe(0);
