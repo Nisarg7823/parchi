@@ -39,8 +39,9 @@ export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate }:
       <article className="slip">
         <header><div><h2 className="doc">{head.name || "Doctor's name"}</h2><p>{head.quals}</p><p>{head.reg ? `Reg. No. ${head.reg}` : "Reg. No."}</p></div><div className="right"><b>{head.clinic}</b><p>{head.address}</p><p>{head.phone}</p></div></header>
         <div className="who"><b>{p.name}</b><span>{p.age} {/^\d+$/.test(p.age) ? "yrs" : ""} {p.sex}</span>{p.weight && <span>{p.weight}{/^\d+(\.\d+)?$/.test(p.weight) ? " kg" : ""}</span>}<span>{new Date(v.approvedAt!).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span></div>
+        <div className={"allergybox" + (get("allergy").length ? "" : " none")}><b>Allergy:</b> {get("allergy").length ? allergyText(v) : "Not recorded"}</div>
         <div className="clin">
-          {row("Allergies:", [allergyText(v)])}{row("Complaints:", get("complaint"))}{row("History:", get("history"))}{row("Vitals:", get("vital"))}{row("On examination:", get("exam"))}{row("Diagnosis:", get("diagnosis"))}
+          {row("Complaints:", get("complaint"))}{row("History:", get("history"))}{row("Vitals:", get("vital"))}{row("On examination:", get("exam"))}{row("Diagnosis:", get("diagnosis"))}
         </div>
         {v.meds.length > 0 && <><div className="rxmark">℞</div><ol>{v.meds.map((m) => { const d = drugTitle(m); return (
           <li key={m.id} className={m.action === "stop" ? "stopmed" : ""}>
@@ -50,7 +51,7 @@ export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate }:
               <div className="tell" lang={lang}>{instruction(m, lang)}</div>
               {m.note && <div className="en">{m.note}</div>}
             </div>
-            {m.action !== "stop" && slots(m.freq) && <div className="pics" aria-hidden>{SLOTS.map(([label, Icon], i) => { const n = slots(m.freq)![i]; if (i === 2 && !n) return null; return <span key={label} className={n ? "on" : ""}><Icon size={22} />{n || ""}</span>; })}</div>}
+            {m.action !== "stop" && slots(m.freq) && <div className="pics" lang={lang} aria-label={whenWords(m.freq, lang)}>{SLOTS.map(([label, Icon], i) => { const n = slots(m.freq)![i]; if (i === 2 && !n) return null; return <span key={label} className={n ? "on" : ""}><em>{[LANGS[lang].m, LANGS[lang].n, LANGS[lang].e, LANGS[lang].r][i]}</em><span className="pic"><Icon size={26} /><b>{n || "–"}</b></span></span>; })}</div>}
           </li>); })}</ol></>}
         {get("test").length > 0 && <p className="clin"><b>Tests:</b> {get("test").join("; ")}</p>}
         {advice.length > 0 && <ul lang={lang}>{advice.map((a, i) => <li key={i}>{a}</li>)}</ul>}

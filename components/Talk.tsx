@@ -16,25 +16,29 @@ function useFile(onUpload: (f: File) => void) {
   return { open: () => file.current?.click(), input: <input ref={file} type="file" accept="audio/*,video/mp4,video/webm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); e.target.value = ""; }} /> };
 }
 
-/** First screen: one thing to do. */
+/** First screen: one big thing to do, then the patient, then other ways to start. */
 export function Start(p: { speaks: React.ReactNode; photo: React.ReactNode; papers: React.ReactNode; transcript: string; note: string; health: { write: boolean }; patient: React.ReactNode; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onUpload: (f: File) => void; onSample: (i: number) => void; onHand: () => void }) {
-  const f = useFile(p.onUpload);
+  const f = useFile(p.onUpload), [typing, setTyping] = useState(false), box = useRef<HTMLTextAreaElement>(null);
+  const showBox = typing || !!p.transcript.trim();
+  useEffect(() => { if (typing) box.current?.focus(); }, [typing]);
   return (
     <main className="start">
-      <h1>Record the visit. Check the slip. Print.</h1>
-      {p.patient}
-      {p.papers}
-      {!p.health.write && <p className="note">The AI isn't set up on this site yet. You can still fill the slip by hand.</p>}
+      <h1>New visit</h1>
+      {!p.health.write && <p className="note">The AI isn&apos;t set up on this site yet. You can still fill the slip by hand.</p>}
       {p.note && <p className="note" role="alert">{p.note}</p>}
-      {p.speaks}
-      <button className="rec" onClick={p.onStart}><Mic size={34} /><span>Record</span></button>
-      <p className="ask">Ask first: "Main likhne ke liye record kar raha hoon, theek hai?" The audio is deleted once it's turned into words.</p>
-      <div className="typed">
-        <textarea aria-label="What was said" rows={p.transcript ? 7 : 2} placeholder="Or type or paste what was said, in any language" value={p.transcript} onChange={(e) => p.onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) p.onWrite(); }} />
-        <div className="typedacts">{p.transcript.trim() ? <button className="go" onClick={p.onWrite}>Write the slip</button> : <><button className="link" onClick={f.open}>Upload a recording</button>{p.photo}<button className="link" onClick={p.onHand}>Fill the slip by hand</button></>}</div>
+      <section className="card" aria-label="Record">
+        {p.speaks}
+        <button className="recbig" onClick={p.onStart}><Mic size={34} />Start recording</button>
+        <div className="consent"><p><b>Ask the patient first: &quot;Main likhne ke liye record kar raha hoon, theek hai?&quot;</b></p><p className="soft">The audio is deleted once it&apos;s turned into words.</p></div>
+      </section>
+      <section className="card" aria-label="Patient details"><h2>Patient</h2><p className="soft">You can fill this now, or while recording.</p>{p.patient}</section>
+      {p.papers}
+      <section aria-label="Other ways to start"><h2>Not recording?</h2>
+        <div className="row"><button type="button" className="btn" aria-expanded={showBox} onClick={() => setTyping(true)}>Type or paste notes</button><button type="button" className="btn" onClick={f.open}>Upload a recording</button>{p.photo}<button type="button" className="btn" onClick={p.onHand}>Fill the slip by hand</button></div>
         {f.input}
-      </div>
-      {!p.transcript && <section className="samples"><h2>Try a sample visit</h2><div>{SAMPLES.map((s, i) => <button key={s.title} onClick={() => p.onSample(i)}><b>{s.title}</b><span>{s.tests}</span></button>)}</div></section>}
+        {showBox && <div className="typed"><label htmlFor="typedwords">What was said</label><textarea id="typedwords" ref={box} rows={p.transcript ? 7 : 4} placeholder="Type or paste what was said, in any language" value={p.transcript} onChange={(e) => p.onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) p.onWrite(); }} />{p.transcript.trim() && <button className="go" onClick={p.onWrite}>Write the slip</button>}</div>}
+      </section>
+      {!p.transcript && <section className="samples" aria-label="Sample visits"><h2>Trying Parchi for the first time?</h2><p className="soft">Open a sample visit. No real patient is involved.</p><div className="links">{SAMPLES.map((s, i) => <button key={s.title} className="link" onClick={() => p.onSample(i)} title={s.tests}>{s.title}</button>)}</div></section>}
     </main>
   );
 }
@@ -42,7 +46,7 @@ export function Start(p: { speaks: React.ReactNode; photo: React.ReactNode; pape
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 /** While recording: the words, and what hasn't been said yet. */
-export function Live(p: { speaks: React.ReactNode; transcript: string; paused: boolean; level: number; waiting: boolean; note: string; onStop: () => void; onPause: () => void }) {
+export function Live(p: { speaks: React.ReactNode; patient: React.ReactNode; transcript: string; paused: boolean; level: number; waiting: boolean; note: string; onStop: () => void; onPause: () => void }) {
   const [secs, setSecs] = useState(0), [wave, setWave] = useState<number[]>(() => Array(56).fill(0)), box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (p.paused) return; const t = setInterval(() => setSecs((s) => s + 1), 1000); return () => clearInterval(t); }, [p.paused]);
   const lv = useRef(0); lv.current = p.level;
@@ -52,14 +56,19 @@ export function Live(p: { speaks: React.ReactNode; transcript: string; paused: b
   return (
     <main className="live">
       <h1 className="sr">Recording</h1>
-      <div className="livehead"><span className="clock" role="timer">{clock(secs)}</span><span className="wave" aria-hidden>{wave.map((l, i) => <i key={i} style={{ height: `${Math.min(100, 6 + Math.sqrt(l) * 210)}%` }} />)}</span></div>
-      {p.speaks}
-      <div className="liveacts"><button className="rec on" onClick={p.onStop}><i aria-hidden />Stop and write</button><button className="plain" onClick={p.onPause}>{p.paused ? "Resume" : "Pause"}</button></div>
-      {p.note && <p className="note" role="alert">{p.note}</p>}
-      <div className="livebody">
-        <div className="words" ref={box} aria-live="polite">{p.transcript || <span className="soft">{p.paused ? "Paused" : "Speak normally, in any mix of languages. Words appear after each pause."}</span>}{p.waiting && <span className="soft"> …</span>}</div>
-        <aside><h2>Before the patient leaves</h2><ul>{list.map((n) => <li key={n.label} className={n.done ? "done" : ""}><i aria-hidden />{n.label}<span className="sr">{n.done ? ", said" : ", not said yet"}</span></li>)}</ul></aside>
+      <div className="livehead">
+        <div className="clockrow"><span className="clock" role="timer">{clock(secs)}</span><span className="wave" aria-hidden>{wave.map((l, i) => <i key={i} style={{ height: `${Math.min(100, 6 + Math.sqrt(l) * 210)}%` }} />)}</span></div>
+        <div className="onair">{p.paused ? "Paused" : "Recording"}{p.speaks}</div>
       </div>
+      <div className="livemain">
+        {p.note && <p className="note" role="alert">{p.note}</p>}
+        <div className="livebody">
+          <div className="words" ref={box} aria-live="polite" tabIndex={0} aria-label="What was said so far">{p.transcript || <span className="soft">{p.paused ? "Paused" : "Speak normally, in any mix of languages. Words appear after each pause."}</span>}{p.waiting && <span className="soft"> …</span>}</div>
+          <aside><h2>Before the patient leaves</h2><ul>{list.map((n) => <li key={n.label} className={n.done ? "done" : ""}><i aria-hidden />{n.label}<span className="sr">{n.done ? ", said" : ", not said yet"}</span></li>)}</ul></aside>
+        </div>
+        <details className="card livepatient" open><summary>Patient details while you talk</summary>{p.patient}</details>
+      </div>
+      <div className="liveacts"><button className="plain" onClick={p.onPause}>{p.paused ? "Resume" : "Pause"}</button><button className="rec on" onClick={p.onStop}><i aria-hidden />Stop and write slip</button></div>
     </main>
   );
 }

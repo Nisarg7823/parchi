@@ -301,6 +301,7 @@ export default function Page() {
   );
   const papers = <PaperList items={v.papers || []} warn={paperNote} onKeep={keepPaper} onContinue={continuePaper} onDrop={donePaper} onDropAll={() => { setPaperNote(""); update((x) => ({ ...x, papers: [] })); }} />;
   const photo = <PhotoButton busy={reading} onPhotos={photos} className="link" />;
+  const photoBtn = <PhotoButton busy={reading} onPhotos={photos} className="btn" />;
   const heardNotes = forRow("note"), extra = heardNotes.length + missed.items.length;
   const tray = !empty && (
     <section className="tray" id="row-note" tabIndex={-1} aria-label="Heard, but not on the slip">
@@ -339,9 +340,9 @@ export default function Page() {
       <header className="top noprint">
         <span className="mark">Parchi</span>
         <nav>
-          <button onClick={() => setPanel("history")}>Visits{visits.length ? ` (${visits.length})` : ""}</button>
+          <button onClick={() => setPanel("history")}>Past visits</button>
           <button onClick={() => setPanel("letterhead")}>Letterhead</button>
-          {!v.approvedAt && !empty && <button disabled={working} onClick={() => { undoable("Started a new patient"); fresh(); }}>New patient</button>}
+          {!v.approvedAt && !empty && <button className="newp" disabled={working} onClick={() => { undoable("Started a new patient"); fresh(); }}>New patient</button>}
         </nav>
       </header>
       {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
@@ -351,9 +352,9 @@ export default function Page() {
       {v.approvedAt ? (
         <Slip v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
       ) : stage === "start" ? (
-        <Start speaks={speaks} photo={photo} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} />
+        <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} />
       ) : stage === "live" ? (
-        <Live speaks={speaks} transcript={v.transcript} paused={rec === "paused"} level={level} waiting={clips.some((c) => c.state !== "failed")} note={note} onStop={stop} onPause={pause} />
+        <Live speaks={speaks} patient={patientStrip} transcript={v.transcript} paused={rec === "paused"} level={level} waiting={clips.some((c) => c.state !== "failed")} note={note} onStop={stop} onPause={pause} />
       ) : (
         <main className="desk" data-tab={tab}>
           <h1 className="sr">Check the slip</h1>

@@ -37,7 +37,7 @@ export function PatientBar({ p, setP, lines, forceOpen, extra }: { p: Patient; s
   const open = edit || forceOpen || !p.name.trim() || !p.age.trim() || !phoneOk(p.phone);
   const sw = sexWord(p.sex);
   return (
-    <section className="pbar" aria-label="Patient">
+    <section className={"pbar" + (open ? "" : " closed")} aria-label="Patient">
       <div className="pmain">
         {open ? <PatientFields p={p} setP={setP}>{p.name.trim() && p.age.trim() && phoneOk(p.phone) && <button type="button" className="outgreen" onClick={() => setEdit(false)}>Done</button>}</PatientFields> : <>
           <h1><button type="button" className="pname" onClick={() => setEdit(true)} aria-label={`${p.name}. Edit patient details`}>{p.name}</button></h1>
