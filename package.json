@@ -4,11 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "clinic": "node tests/dev-clinic.mjs",
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
     "eval": "tsx scripts/eval.mts",
     "add-clinic": "tsx --conditions=react-server --env-file=.env.local scripts/add-clinic.mts",
+    "add-showcase": "tsx --conditions=react-server --env-file=.env.local scripts/add-showcase.mts",
     "build-medicines": "tsx scripts/build-medicines.mts",
     "test:browser": "playwright test"
   },

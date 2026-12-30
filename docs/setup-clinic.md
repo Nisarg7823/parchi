@@ -54,3 +54,13 @@ Keep the current link as the demo. Make a new Vercel project from the same code 
 - **Speech.** With `npm run dev` in demo mode (no `PARCHI_MODE`), open `/speech-test` and read the 12 lines.
 - **Medicine list.** The imported names are already in `public/medicines.json`. Nobody has reviewed them, so the app always asks the doctor about them. To rebuild it, follow `data/README.md`.
 - **People.** A doctor to review the medicine rules, native readers for the consent wording and dose phrases, and a lawyer for privacy and medical device rules.
+
+## Optional: a showcase copy with one-tap login
+
+For interviewers or visitors. Anyone with the link can go in, and all visitors share one patient list, so use a **separate Supabase project and a separate Vercel project** from any real clinic.
+
+1. Do steps 1, 2 and 4 above for the showcase.
+2. Run `npm run add-showcase`. It prints two settings.
+3. Add both to the showcase project on Vercel and deploy. The login screen now has "Log in as doctor" and "Log in as front desk assistant".
+
+There is no owner button, visitors can't change the shared passwords, and each doctor's daily AI limit still applies. To turn the buttons off, remove the two settings and deploy again.

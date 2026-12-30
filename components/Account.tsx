@@ -7,7 +7,7 @@ import { canKeepMine, label, Sync } from "@/lib/sync";
 import type { Visit } from "@/lib/types";
 
 export type Me = { id: string; clinic: string; role: "owner" | "doctor" | "assistant"; name: string; mustChange: boolean };
-type State = { s: "loading" } | { s: "demo" } | { s: "unset" } | { s: "out" } | { s: "offline" } | { s: "in"; me: Me; offline?: boolean };
+type State = { s: "loading" } | { s: "demo" } | { s: "unset" } | { s: "out" } | { s: "offline" } | { s: "in"; me: Me; offline?: boolean; showcase?: boolean };
 /** What the page needs to know: which mode, who, and (in clinic mode) the engine that saves visits. Demo mode has no engine. */
 export const SessionCtx = createContext<{ me: Me | null; sync: Sync | null }>({ me: null, sync: null });
 export const useSession = () => useContext(SessionCtx);
@@ -28,10 +28,10 @@ export function Gate({ children }: { children: React.ReactNode }) {
       if (r.status === 401) { localStorage.removeItem(WHO); return setSt({ s: "out" }); }
       const j = await r.json();
       if (j.mode === "demo") return setSt({ s: "demo" });
-      localStorage.setItem(WHO, JSON.stringify({ me: j.me, at: Date.now() }));
-      setSt({ s: "in", me: j.me });
+      localStorage.setItem(WHO, JSON.stringify({ me: j.me, at: Date.now(), showcase: j.showcase === true }));
+      setSt({ s: "in", me: j.me, showcase: j.showcase === true });
     } catch {
-      try { const w = JSON.parse(localStorage.getItem(WHO) || "null"); if (w && Date.now() - w.at < DAY) return setSt({ s: "in", me: w.me, offline: true }); } catch { /* nothing remembered */ }
+      try { const w = JSON.parse(localStorage.getItem(WHO) || "null"); if (w && Date.now() - w.at < DAY) return setSt({ s: "in", me: w.me, offline: true, showcase: w.showcase === true }); } catch { /* nothing remembered */ }
       setSt({ s: "offline" });
     }
   }, []);
@@ -43,16 +43,16 @@ export function Gate({ children }: { children: React.ReactNode }) {
   if (st.s === "offline") return <Card title="No internet"><p>Connect to the internet to sign in. Once you have signed in, Parchi opens without internet for a day.</p><button className="go" onClick={() => { setSt({ s: "loading" }); ask(); }}>Try again</button></Card>;
   if (st.s === "out") return <SignIn onDone={ask} />;
   if (st.me.mustChange) return <NewPassword onDone={ask} />;
-  return <Signed me={st.me} offline={st.offline} onOut={() => setSt({ s: "out" })}>{children}</Signed>;
+  return <Signed me={st.me} showcase={st.showcase} offline={st.offline} onOut={() => setSt({ s: "out" })}>{children}</Signed>;
 }
 
 /** Signed in: this person's own storage, the engine that saves their visits, the status in the header, and the questions only they can answer. */
-function Signed({ me, offline, onOut, children }: { me: Me; offline?: boolean; onOut: () => void; children: React.ReactNode }) {
+function Signed({ me, offline, showcase, onOut, children }: { me: Me; offline?: boolean; showcase?: boolean; onOut: () => void; children: React.ReactNode }) {
   useMemo(() => setScope(me.id), [me.id]); // before the page reads anything
   const sync = useMemo(() => new Sync(Local.forPerson(me.id)), [me.id]);
   useEffect(() => { sync.start(); return () => sync.stop(); }, [sync]);
   const ctx = useMemo(() => ({ me, sync }), [me, sync]);
-  return <SessionCtx.Provider value={ctx}><Strip me={me} offline={offline} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
+  return <SessionCtx.Provider value={ctx}>{showcase && <div className="acct demo noprint" role="note">Demo clinic, open to anyone. Don&apos;t enter real patients.</div>}<Strip me={me} offline={offline} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
 }
 
 function Migrate({ sync }: { sync: Sync }) {
@@ -94,7 +94,9 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [quick, setQuick] = useState<string[]>([]);
+  useEffect(() => { fetch("/api/auth/showcase", { cache: "no-store" }).then((r) => r.json()).then((j) => setQuick(Array.isArray(j.roles) ? j.roles : [])).catch(() => {}); }, []);
+  const tap = async (role: string) => { setBusy(true); setErr(""); const r = await post("/api/auth/showcase", { role }); setBusy(false); if (r.ok) onDone(); else setErr(r.status === 0 ? "No internet. Connect and try again." : "The demo login isn't working right now. Try again in a minute."); };
   const go = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr("");
     const r = await post("/api/auth/sign-in", { email, password });
@@ -104,6 +106,11 @@ function SignIn({ onDone }: { onDone: () => void }) {
   };
   return (
     <Card title="Sign in">
+      {quick.length > 0 && <section className="quick" aria-label="Try the demo clinic">
+        <p><b>Just looking? Tap one to go in.</b> No password needed. Don&apos;t enter real patients.</p>
+        {quick.includes("doctor") && <button className="go" disabled={busy} onClick={() => tap("doctor")}>Log in as doctor</button>}
+        {quick.includes("assistant") && <button className="plain" disabled={busy} onClick={() => tap("assistant")}>Log in as front desk assistant</button>}
+      </section>}
       <form className="form" onSubmit={go}>
         <label>Email<input type="email" autoComplete="username" autoFocus required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>

@@ -71,6 +71,7 @@ Names have four levels: **reviewed** (the hand-written list), **confirmed** (a d
 ## Tests
 
 - `npm test`: the safety rules, the database rules and every API route, with no key needed.
+- `npm run clinic`: try the clinic version on `localhost:3000` with one-tap logins and made-up data that is gone when you stop it.
 - `npm run build && npm run test:browser`: the whole app in a real browser, at a desktop and a phone size.
 - `/speech-test` (only with `npm run dev`): read 12 short lines aloud and see what was heard. The whole set costs about ₹2.
 - `npm run eval -- <address>`: 12 hard consultations against the real AI.
