@@ -2,6 +2,9 @@ import "server-only";
 
 export class AiError extends Error { constructor(public code: "no_key" | "quota" | "timeout" | "failed", msg: string) { super(msg); } }
 
+/** The only thing that is ever logged about a failed call: who, what status, how long, our own code. Never what was said or what came back. */
+export const note = (service: string, model: string, status: number, ms: number, code: string) => console.error(JSON.stringify({ at: "ai", service, model, status, ms, code }));
+
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models";
 // 3.8 Flash has been slow since late November 2026, worst with a response schema, so 3.6 goes first.
 const models = () => (process.env.GEMINI_MODEL_ORDER || "gemini-3.6-flash,gemini-3.8-flash,gemini-3.5-flash-lite").split(",").map((s) => s.trim()).filter(Boolean);
@@ -12,7 +15,7 @@ async function post(url: string, headers: Record<string, string>, body: BodyInit
     const r = await fetch(url, { method: "POST", headers, body, signal: cancel ? AbortSignal.any([cancel, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms) });
     return { status: r.status, text: await r.text() };
   } catch (e) {
-    return { status: (e as Error).name === "TimeoutError" ? 408 : 0, text: String(e) };
+    return { status: (e as Error).name === "TimeoutError" ? 408 : 0, text: "" }; // the error's own words are dropped on purpose
   }
 }
 
@@ -60,27 +63,32 @@ const SHAPES: ((schema: object) => object)[] = [
 
 async function gemini(model: string, system: string, parts: object[], schema: object | null, ms: number, cancel?: AbortSignal): Promise<string> {
   let last = { status: 0, text: "" };
+  const t0 = Date.now();
   for (let s = schema ? shapeFor.get(model) ?? (model.includes("3.8") ? 2 : 0) : SHAPES.length - 1; s < SHAPES.length; s++) {
     const sys = schema ? `${system}\n\nJSON schema:\n${JSON.stringify(schema)}` : system;
     last = await post(`${gBase()}/${model}:generateContent`, { "x-goog-api-key": process.env.GEMINI_API_KEY!, "content-type": "application/json" },
       JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], ...(schema ? { generationConfig: SHAPES[s](schema) } : {}) }), ms, cancel);
     if (last.status === 200) {
       if (schema) shapeFor.set(model, s);
-      const out = (JSON.parse(last.text).candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || "").join("");
+      let body: { candidates?: { content?: { parts?: { thought?: boolean; text?: string }[] } }[] };
+      try { body = JSON.parse(last.text); } catch { note("gemini", model, 200, Date.now() - t0, "bad_reply"); throw new AiError("failed", "Bad reply"); }
+      const out = (body.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
       if (!out) throw new AiError("failed", "Empty reply");
       return out;
     }
     if (last.status !== 400) break; // only a rejected request shape is worth another shape
   }
-  if (!cancel?.aborted) console.error(model, last.status, last.text.slice(0, 300));
-  throw new AiError(last.status === 429 ? "quota" : last.status === 408 ? "timeout" : "failed", `${model} ${last.status}`);
+  const code = last.status === 429 ? "quota" : last.status === 408 ? "timeout" : "failed";
+  if (!cancel?.aborted) note("gemini", model, last.status, Date.now() - t0, code);
+  throw new AiError(code, `${model} ${last.status}`);
 }
 
 async function groq(system: string, user: string, schema: object, ms: number, cancel?: AbortSignal): Promise<string> {
+  const t0 = Date.now();
   const r = await post(process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1/chat/completions", { authorization: `Bearer ${process.env.GROQ_API_KEY}`, "content-type": "application/json" },
     JSON.stringify({ model: "openai/gpt-oss-120b", messages: [{ role: "system", content: system }, { role: "user", content: user }], response_format: { type: "json_schema", json_schema: { name: "note", strict: true, schema } } }), ms, cancel);
-  if (r.status === 200) return JSON.parse(r.text).choices[0].message.content;
-  console.error("groq", r.status, r.text.slice(0, 300));
+  if (r.status === 200) { try { return JSON.parse(r.text).choices[0].message.content; } catch { note("groq", "gpt-oss-120b", 200, Date.now() - t0, "bad_reply"); throw new AiError("failed", "Bad reply"); } }
+  if (!cancel?.aborted) note("groq", "gpt-oss-120b", r.status, Date.now() - t0, r.status === 429 ? "quota" : "failed");
   throw new AiError(r.status === 429 ? "quota" : "failed", `groq ${r.status}`);
 }
 
@@ -91,7 +99,7 @@ export async function askJson<T>(system: string, user: string, schema: object, j
   if (process.env.GEMINI_API_KEY) for (const m of models()) tries.push({ name: m, run: async (c) => parse<T>(await gemini(m, system, [...(jpeg ? [{ inlineData: { mimeType: "image/jpeg", data: jpeg } }] : []), { text: user }], schema, 30_000, c)) });
   if (process.env.GROQ_API_KEY && !jpeg) tries.splice(Math.min(1, tries.length), 0, { name: "groq", run: async (c) => parse<T>(await groq(system, user, schema, 20_000, c)) });
   if (!tries.length) throw new AiError("no_key", "No key");
-  try { return await race(tries, jpeg ? 10_000 : 6000); } catch (e) { throw e instanceof AiError ? e : new AiError("failed", String(e)); }
+  try { return await race(tries, jpeg ? 10_000 : 6000); } catch (e) { throw e instanceof AiError ? e : new AiError("failed", "Unreadable reply"); }
 }
 
 export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: string[], lang = "unknown"): Promise<{ text: string; by: string; lang?: string }> {
@@ -106,15 +114,19 @@ export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: str
       f.append("mode", "codemix");
       f.append("language_code", lang);
       if (terms.length) f.append("keyterms", JSON.stringify(terms));
+      const t0 = Date.now();
       const r = await post(process.env.SARVAM_BASE_URL || "https://api.sarvam.ai/speech-to-text", { "api-subscription-key": sk }, f, 20_000);
       if (r.status === 200) {
-        const j = JSON.parse(r.text), text = String(j.transcript || "").trim();
+        let j: { transcript?: string; language_code?: string; language_probability?: number };
+        try { j = JSON.parse(r.text); } catch { note("sarvam", "saaras:v4", 200, Date.now() - t0, "bad_reply"); err = new AiError("failed", "Bad reply"); break; }
+        const text = String(j.transcript || "").trim();
         console.log(`sarvam heard ${text.length} letters, language ${j.language_code || lang} (${j.language_probability ?? "set"})`);
         if (text) return { text, by: "sarvam", lang: j.language_code || lang };
         silent = true; break; // there was sound but no words: ask the second listener
       }
-      console.error("sarvam", r.status, r.text.slice(0, 300));
-      err = new AiError(r.status === 429 ? "quota" : r.status === 408 ? "timeout" : "failed", `sarvam ${r.status}`);
+      const code = r.status === 429 ? "quota" : r.status === 408 ? "timeout" : "failed";
+      note("sarvam", "saaras:v4", r.status, Date.now() - t0, code);
+      err = new AiError(code, `sarvam ${r.status}`);
       if (r.status !== 400) break;
     }
   }
@@ -126,7 +138,7 @@ export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: str
     } catch (e) { err = e; }
   }
   if (silent) return { text: "", by: "sarvam" };
-  throw err instanceof AiError ? err : new AiError("failed", String(err));
+  throw err instanceof AiError ? err : new AiError("failed", "Failed");
 }
 
 // ---- request guard: the link is public and the keys are not ----
@@ -143,4 +155,4 @@ export function guard(req: Request, perMinute: number): Response | null {
 }
 export const reply = (r: { out: unknown; by: string }) => Response.json(r.out, { headers: { "x-ai": r.by } });
 export const fail = (status: number, code: string) => Response.json({ error: code }, { status });
-export const failFrom = (e: unknown) => (e instanceof AiError ? fail(e.code === "quota" ? 429 : e.code === "no_key" ? 503 : 502, e.code) : (console.error(e), fail(500, "failed")));
+export const failFrom = (e: unknown) => (e instanceof AiError ? fail(e.code === "quota" ? 429 : e.code === "no_key" ? 503 : 502, e.code) : (console.error(JSON.stringify({ at: "route", code: "unexpected", type: e instanceof Error ? e.name : "unknown" })), fail(500, "failed")));
