@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { Modal } from "@/components/Drawer";
 import { Local, wipeDevice } from "@/lib/local";
 import { setScope, legacy } from "@/lib/store";
@@ -41,7 +42,8 @@ export function Gate({ children }: { children: React.ReactNode }) {
   if (st.s === "demo") return <><div className="acct demo noprint" role="note">Demo. Don&apos;t enter real patients.</div>{children}</>;
   if (st.s === "unset") return <Card title="Not set up yet"><p>This clinic copy of Parchi is missing a setting, so it is switched off. Ask whoever set it up to check the settings.</p></Card>;
   if (st.s === "offline") return <Card title="No internet"><p>Connect to the internet to sign in. Once you have signed in, Parchi opens without internet for a day.</p><button className="go" onClick={() => { setSt({ s: "loading" }); ask(); }}>Try again</button></Card>;
-  if (st.s === "out") return <SignIn onDone={ask} />;
+  // Signing in always starts at the front door, which sends each role to its own screen. Staying on /desk would show a doctor the assistant's screen.
+  if (st.s === "out") return <SignIn onDone={() => (location.pathname === "/" ? ask() : location.replace("/"))} />;
   if (st.me.mustChange) return <NewPassword onDone={ask} />;
   return <Signed me={st.me} showcase={st.showcase} offline={st.offline} onOut={() => setSt({ s: "out" })}>{children}</Signed>;
 }
@@ -52,7 +54,7 @@ function Signed({ me, offline, showcase, onOut, children }: { me: Me; offline?: 
   const sync = useMemo(() => new Sync(Local.forPerson(me.id)), [me.id]);
   useEffect(() => { sync.start(); return () => sync.stop(); }, [sync]);
   const ctx = useMemo(() => ({ me, sync }), [me, sync]);
-  return <SessionCtx.Provider value={ctx}>{showcase && <div className="acct demo noprint" role="note">Demo clinic, open to anyone. Don&apos;t enter real patients.</div>}<Strip me={me} offline={offline} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
+  return <SessionCtx.Provider value={ctx}>{showcase && <div className="acct demo noprint" role="note">Demo clinic, open to anyone. Don&apos;t enter real patients.</div>}<Strip me={me} offline={offline} demo={showcase} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
 }
 
 function Migrate({ sync }: { sync: Sync }) {
@@ -144,11 +146,17 @@ function NewPassword({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Strip({ me, offline, sync, onOut }: { me: Me; offline?: boolean; sync: Sync; onOut: () => void }) {
+function Strip({ me, offline, demo, sync, onOut }: { me: Me; offline?: boolean; demo?: boolean; sync: Sync; onOut: () => void }) {
   const [panel, setPanel] = useState(false), [busy, setBusy] = useState(false), [ask, setAsk] = useState(0);
   const snap = useSyncExternalStore(sync.subscribe, sync.snapshot, sync.snapshot), status = label(snap);
   const finish = async () => { setBusy(true); await post("/api/auth/sign-out"); await sync.stop(); await wipeDevice(); setBusy(false); onOut(); }; // everything Parchi kept on this device goes
   const out = async () => { await sync.commit(); const n = (await sync.local.outbox()).length; if (n) setAsk(n); else finish(); };
+  const other = me.role === "assistant" ? "doctor" : "assistant", atDesk = usePathname() === "/desk";
+  /** Demo accounts only: straight to the other person. Unsent slips are asked about first, as when signing out. */
+  const swap = async () => {
+    await sync.commit(); const n = (await sync.local.outbox()).length; if (n) return setAsk(n);
+    setBusy(true); await post("/api/auth/sign-out"); await sync.stop(); await wipeDevice(); await post("/api/auth/showcase", { role: other }); location.replace("/");
+  };
   const sendNow = async () => { setBusy(true); await sync.flush(); const n = (await sync.local.outbox()).length; setBusy(false); if (n) setAsk(n); else finish(); };
   return (
     <div className="acct noprint">
@@ -156,7 +164,8 @@ function Strip({ me, offline, sync, onOut }: { me: Me; offline?: boolean; sync: 
       <span className={"sync" + (status === "Saved" ? " ok" : status ? " warn" : "")} role="status" aria-live="polite">{status}</span>
       <span className="grow" />
       {ask > 0 && <Modal title="Some slips haven't been sent" onClose={() => setAsk(0)}><p>{ask} slip{ask > 1 ? "s haven't" : " hasn't"} reached the server yet. Signing out now would delete {ask > 1 ? "them" : "it"} from this device.</p><div className="actions"><button className="go" disabled={busy} onClick={sendNow}>Send now</button><button className="solidred" disabled={busy} onClick={finish}>Sign out and lose {ask > 1 ? "them" : "it"}</button><button className="link" onClick={() => setAsk(0)}>Cancel</button></div></Modal>}
-      {me.role !== "assistant" && <a className="deskl" href="/desk">Front desk</a>}
+      {me.role !== "assistant" && (atDesk ? <a className="deskl" href="/">Doctor&apos;s screen</a> : <a className="deskl" href="/desk">Front desk</a>)}
+      {demo && <button onClick={swap} disabled={busy || offline}>Switch to {other}</button>}
       {me.role === "owner" && <button onClick={() => setPanel(true)}>Clinic</button>}
       <button onClick={out} disabled={busy}>Sign out</button>
       {panel && <ClinicPanel me={me} sync={sync} onClose={() => setPanel(false)} />}
