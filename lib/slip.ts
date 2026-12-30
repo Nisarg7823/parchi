@@ -1,6 +1,7 @@
 // Dose instructions come from fixed phrases, never from the AI, so a translation can't change a dose.
 import { resolveDrug } from "./formulary";
 import { genericOf } from "./checks";
+import { qtyWords } from "./fields";
 import { numsOf } from "./text";
 import type { Letterhead, Med, Visit } from "./types";
 
@@ -46,7 +47,7 @@ export function howLong(d: string, lang: Lang): string {
 export function instruction(m: Med, lang: Lang): string {
   const L = LANGS[lang];
   if (m.action === "stop") return L.stop;
-  const qty = lang === "en" ? m.qty : m.qty.replace(/\btablets?\b/i, L.tab).replace(/\bcapsules?\b/i, L.cap);
+  const q = qtyWords(m.qty), qty = lang === "en" ? q : q.replace(/\btablets?\b/i, L.tab).replace(/\bcapsules?\b/i, L.cap);
   const tm = ({ "after food": L.after, "before food": L.before, "with food": L.with, "empty stomach": L.empty, bedtime: L.bed } as Record<string, string>)[m.timing] || "";
   return [qty, whenWords(m.freq, lang), m.freq === "HS" && m.timing === "bedtime" ? "" : tm, howLong(m.duration, lang)].filter(Boolean).join(", ");
 }
@@ -67,7 +68,7 @@ export function noteText(v: Visit): string {
   const S: [string, string][] = [["complaint", "C/O"], ["history", "H/O"], ["vital", "Vitals"], ["exam", "O/E"], ["diagnosis", "Dx"], ["test", "Tests"], ["advice", "Advice"], ["followup", "Review"]];
   const out = S.map(([s, l]) => [l, bySec(v, s).map(lineText).join("; ")]).filter(([, x]) => x).map(([l, x]) => `${l}: ${l === "Review" ? x.replace(/^review (in )?/i, "") : x}`);
   out.splice(2, 0, `Allergies: ${allergyText(v)}`);
-  out.push("Rx:", ...v.meds.map((m, i) => { const d = drugTitle(m); return `${i + 1}. ${m.action === "stop" ? "STOP " : ""}${d.generic} ${d.strength}${d.brand ? ` (${d.brand})` : ""} ${m.action === "stop" ? "" : [m.qty, m.freq, m.timing, m.duration, m.note].filter(Boolean).join(", ")}`.replace(/\s+/g, " ").trim(); }));
+  out.push("Rx:", ...v.meds.map((m, i) => { const d = drugTitle(m); return `${i + 1}. ${m.action === "stop" ? "STOP " : ""}${d.generic} ${d.strength}${d.brand ? ` (${d.brand})` : ""} ${m.action === "stop" ? "" : [qtyWords(m.qty), m.freq, m.timing, m.duration, m.note].filter(Boolean).join(", ")}`.replace(/\s+/g, " ").trim(); }));
   return out.join("\n");
 }
 export function shareText(v: Visit, h: Letterhead, lang: Lang, advice: string[]): string {

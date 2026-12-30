@@ -1,4 +1,5 @@
 import { drugsInText, GENERICS, ingredients, resolveDrug, suggestDrug } from "./formulary";
+import { phoneOk } from "./fields";
 import { days, freqAgrees, freqCues, hasAllergyTalk, hasKin, hasNegator, locate, numbersIn, numsOf, timesPerDay } from "./text";
 import type { Med, Visit } from "./types";
 
@@ -63,6 +64,7 @@ export function runChecks(v: Visit, last?: Visit): Flag[] {
 
   const p = v.patient;
   if (!p.name.trim()) push("patient", "stop", "name", "Add the patient's name.");
+  if (p.phone && !phoneOk(p.phone)) push("patient", "stop", "phone", "The phone number isn't complete. Finish it or clear it.");
   const age = ageYears(p.age);
   if (age === null) push("patient", "stop", "age", "Add the patient's age. Dose checks need it.");
 
@@ -253,5 +255,21 @@ export function runChecks(v: Visit, last?: Visit): Flag[] {
   return out;
 }
 export const openStops = (flags: Flag[], acked: string[]) => flags.filter((f) => f.level === "stop" && !acked.includes(f.id));
+/** When true, amber checks also hold up approval. One line to switch off. */
+export const CHECKS_BLOCK = true;
+/** Whole-slip gaps are blanks to fill; the rest are warnings. */
+const rank = (f: Flag) => (f.level === "stop" ? (f.id.includes(":allergy:") ? 0 : isGap(f) ? 2 : 1) : isGap(f) ? 2 : 3);
+/** Every open item, most dangerous first: allergy stops, other stops, blanks, then checks. */
+export function openItems(flags: Flag[], acked: string[]): Flag[] {
+  return flags.filter((f) => !acked.includes(f.id)).map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map((x) => x.f);
+}
+/** Items that block approval. */
+export const blocking = (items: Flag[]) => (CHECKS_BLOCK ? items : items.filter((f) => f.level === "stop"));
+/** A changed medicine is a new question: forget every confirmation (and reason) given for the old one. */
+export function forgetAcks<T extends { acked: string[]; reasons?: Record<string, string> }>(v: T, medId: string): T {
+  const keep = (id: string) => !id.startsWith(medId + ":");
+  const reasons = v.reasons && Object.fromEntries(Object.entries(v.reasons).filter(([k]) => keep(k)));
+  return { ...v, acked: v.acked.filter(keep), ...(reasons ? { reasons } : {}) };
+}
 /** Gaps that need a value or a deliberate "leave blank". */
 export const isGap = (f: Flag) => /:no-/.test(f.id) || f.target === "patient";

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { allergyText, drugTitle, howLong, instruction, LANGS, lineText, noteText, sameNumbers, shareText, slots, whenWords, type Lang } from "@/lib/slip";
+import { qtyWords } from "@/lib/fields";
 import { SLOTS } from "./Icons";
 import { load, save } from "@/lib/store";
 import type { Letterhead, Section, Visit } from "@/lib/types";
@@ -45,7 +46,7 @@ export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate }:
           <li key={m.id} className={m.action === "stop" ? "stopmed" : ""}>
             <div className="rxtext">
               <div><b>{m.action === "stop" ? "STOP " : ""}{d.generic} {d.strength}</b> {d.form && <span>{d.form}</span>} {d.brand && <span>({d.brand})</span>}</div>
-              {m.action !== "stop" && lang !== "en" && <div className="en">{[m.qty, whenWords(m.freq, "en"), m.timing, howLong(m.duration, "en")].filter(Boolean).join(", ")}</div>}
+              {m.action !== "stop" && lang !== "en" && <div className="en">{[qtyWords(m.qty), whenWords(m.freq, "en"), m.timing, howLong(m.duration, "en")].filter(Boolean).join(", ")}</div>}
               <div className="tell" lang={lang}>{instruction(m, lang)}</div>
               {m.note && <div className="en">{m.note}</div>}
             </div>

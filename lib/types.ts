@@ -51,6 +51,7 @@ export type Visit = {
   draftMs?: number;
   readyAt?: string; // when the first draft appeared
   ai?: string; // the slip as the AI wrote it, kept beside what the doctor approved
+  reasons?: Record<string, string>; // why a flag was overridden, by flag id; stays in the saved visit only
   papers?: import("./papers").Paper[]; // read from photos, waiting for the doctor
 };
 
