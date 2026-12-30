@@ -424,7 +424,10 @@ const sound = (s: string) => {
   return (/^[aeiou]/.test(x) ? "a" : "") + x.replace(/[aeiouy]/g, "").replace(/h/g, "").replace(/(.)\1+/g, "$1");
 };
 const flat = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "").replace(/c(?=[eiy])/g, "s").replace(/ee|ea|y/g, "i").replace(/oo/g, "u").replace(/ph/g, "f").replace(/([gkjtdb])h/g, "$1").replace(/z/g, "j").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
-const LETTER: Record<string, string> = { di: "d", pi: "p", ech: "h", hech: "h", espi: "sp", elsi: "lc", em: "am", eem: "am", o: "o", ti: "t", jipi: "gp" };
+const LETTER: Record<string, string> = { di: "d", pi: "p", ech: "h", hech: "h", espi: "sp", elsi: "lc", em: "am", eem: "am", o: "o", ti: "t", jipi: "gp", elasi: "lc", elesi: "lc", esapi: "sp" };
+/** Second words of known names, such as the "spas" in "meftal spas". Without them the shorter, different medicine is picked. */
+let tails: Set<string> | null = null;
+const isTail = (r: string) => !!LETTER[r] || (tails ||= new Set(ALL_NAMES.filter((n) => !n.includes("+")).flatMap((n) => n.split(" ").slice(1)).filter((w) => w.length > 2))).has(r);
 let bySound: Map<string, string[]> | null = null;
 export function indicDrug(words: string[]): string | null {
   const r = words.map(roman), joined = r.map((w, i) => (i ? LETTER[w] ?? w : w)).join(" ");
@@ -461,7 +464,7 @@ export function drugsInText(text: string): { hit: Hit; index: number; length: nu
       if (!INDIC.test(w[i][0])) continue;
       for (const n of [3, 2, 1]) {
         const part = w.slice(i, i + n);
-        if (part.length < n || (n > 1 && part.some((x, k) => k && !LETTER[roman(x[0])]))) continue;
+        if (part.length < n || (n > 1 && part.some((x, k) => k && !isTail(roman(x[0]))))) continue;
         const name = indicDrug(part.map((x) => x[0]));
         if (!name) continue;
         const last = part[n - 1];
