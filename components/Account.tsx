@@ -149,6 +149,7 @@ function Strip({ me, offline, sync, onOut }: { me: Me; offline?: boolean; sync: 
       <span className={"sync" + (status === "Saved" ? " ok" : status ? " warn" : "")} role="status" aria-live="polite">{status}</span>
       <span className="grow" />
       {ask > 0 && <Modal title="Some slips haven't been sent" onClose={() => setAsk(0)}><p>{ask} slip{ask > 1 ? "s haven't" : " hasn't"} reached the server yet. Signing out now would delete {ask > 1 ? "them" : "it"} from this device.</p><div className="actions"><button className="go" disabled={busy} onClick={sendNow}>Send now</button><button className="solidred" disabled={busy} onClick={finish}>Sign out and lose {ask > 1 ? "them" : "it"}</button><button className="link" onClick={() => setAsk(0)}>Cancel</button></div></Modal>}
+      {me.role !== "assistant" && <a className="deskl" href="/desk">Front desk</a>}
       {me.role === "owner" && <button onClick={() => setPanel(true)}>Clinic</button>}
       <button onClick={out} disabled={busy}>Sign out</button>
       {panel && <ClinicPanel me={me} sync={sync} onClose={() => setPanel(false)} />}

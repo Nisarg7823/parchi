@@ -8,7 +8,7 @@ export type Line = {
   text: string;
   quote: string; // the exact words this came from
   status: Status;
-  source: "heard" | "typed" | "paper";
+  source: "heard" | "typed" | "paper" | "desk"; // desk: a reading or allergy the assistant wrote at the front desk
   edited?: boolean;
   key?: string; // identity from the draft, survives edits
 };

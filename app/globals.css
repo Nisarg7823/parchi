@@ -374,3 +374,25 @@ mark,q{background:var(--hi)}
 .gatewrap{display:inline-flex}.tick{display:flex;gap:8px;align-items:center;min-height:44px}
 .log{display:flex;flex-direction:column;gap:10px;margin:8px 0;padding-left:0}.log>li{border-left:3px solid var(--line);padding-left:12px}.log .vbody{margin:6px 0 0}.log ul{padding-left:18px;list-style:disc}
 .banner.limit{background:var(--amberbg);color:var(--amber);border-bottom-color:var(--amberline)}
+/* the front desk and the doctor's waiting list */
+.deskpage{max-width:720px;margin:0 auto;padding:20px 16px 60px;display:grid;gap:20px}
+.deskform{gap:14px}.deskform .pfields{gap:14px}.vitals{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.deskform select{border:1px solid var(--edge);border-radius:var(--r);background:#fff;min-height:48px;padding:0 10px}
+.go.big{min-height:54px;font-size:18px}
+.same{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--greenbg);border-radius:var(--r);padding:10px 12px}
+.ask{background:var(--amberbg);border:1px solid var(--amberline);color:var(--amber);border-radius:var(--r);padding:12px 14px;display:grid;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.err{color:var(--redink);font-weight:600}.okmsg{color:var(--green);font-size:18px}
+.warnnote{background:var(--amberbg);border:1px solid var(--amberline);color:var(--amber);border-radius:var(--r);padding:10px 12px}
+.dlist{display:grid;gap:10px}.dlist h2,.waiting h2{font-size:20px}
+.dlist ul,.waiting ul{display:grid;gap:8px}
+.dlist li,.waiting li{display:flex;gap:12px;align-items:flex-start;background:var(--paper);border:1px solid var(--line);border-radius:var(--card);padding:12px 14px}
+.waiting li{align-items:center}
+.tok{flex:0 0 auto;min-width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--green);color:#fff;font-weight:700;font-size:18px}
+.who{flex:1;min-width:0;display:grid;gap:2px}.who small{color:var(--soft);font-size:15px}.who small.yes{color:var(--green);font-weight:600}.who em{color:var(--amber);font-style:normal;margin-left:6px}
+.dallergy{color:var(--redink);font-weight:700}
+.entry.done,.entry.left{opacity:.65}
+.consent{display:grid;gap:8px;margin-top:6px}.consent label{display:grid;gap:4px;font-weight:600;font-size:15px}.consent input{border:1px solid var(--edge);border-radius:var(--r);min-height:44px;padding:0 10px;background:#fff}
+.waiting{max-width:720px;margin:16px auto 0;padding:0 16px;display:grid;gap:10px}
+.item .from{font-size:14px;color:var(--soft);margin-left:8px;align-self:center;white-space:nowrap}
+.acct .deskl{padding:0 12px;min-height:44px;display:inline-flex;align-items:center;font-weight:600;color:var(--soft);text-decoration:none;border-radius:var(--r)}.acct .deskl:hover{background:var(--greenbg)}

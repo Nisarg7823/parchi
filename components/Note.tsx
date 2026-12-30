@@ -37,6 +37,7 @@ export function Lines(p: LineProps) {
                 <div className="itemrow">
                   <textarea data-first rows={1} aria-label={NAMES[s]} className={l.status} defaultValue={lineText(l)} key={lineText(l)} onFocus={() => p.onActive(l.id)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
                     onBlur={(e) => { const t = e.target.value.trim(); if (!t) p.onDrop(l); else if (t !== lineText(l)) p.onChange(l.id, { text: t, status: statusOf(t), edited: true }); }} />
+                  {l.source === "desk" && !l.edited && <span className="from">from the desk</span>}
                   <button className="x" aria-label={`Remove ${lineText(l)}`} onClick={(e) => { e.stopPropagation(); p.onDrop(l); }}>×</button>
                 </div>
                 {p.active === l.id && l.quote && <q>{l.quote}</q>}

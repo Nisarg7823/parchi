@@ -1,3 +1,4 @@
+import { bpOdd, LABEL, pulseOdd, readingOf, spo2Odd, tempOdd } from "./readings";
 import { drugsInText, GENERICS, ingredients, resolveDrug, suggestDrug } from "./formulary";
 import { phoneOk } from "./fields";
 import { days, freqAgrees, freqCues, hasAllergyTalk, hasKin, hasNegator, locate, numbersIn, numsOf, timesPerDay } from "./text";
@@ -93,11 +94,17 @@ export function runChecks(v: Visit, last?: Visit): Flag[] {
   for (const l of v.lines.filter((x) => x.section === "vital")) {
     const bp = l.text.match(/(\d{2,4})\s*\/\s*(\d{2,3})/), n = numsOf(l.text)[0];
     const odd =
-      (bp && (Number(bp[1]) > 260 || Number(bp[1]) < 60 || Number(bp[2]) > 160 || Number(bp[2]) < 30 || Number(bp[2]) >= Number(bp[1]))) ||
-      (/temp|fever/i.test(l.text) && n !== undefined && !((n >= 34 && n <= 43) || (n >= 93 && n <= 109))) ||
-      (/spo|sat|oxygen/i.test(l.text) && numsOf(l.text.replace(/spo2/i, "")).some((x) => x > 100 || x < 50)) ||
-      (/pulse|heart rate|\bhr\b/i.test(l.text) && n !== undefined && (n > 230 || n < 25));
+      (bp && bpOdd(Number(bp[1]), Number(bp[2]))) ||
+      (/temp|fever/i.test(l.text) && n !== undefined && tempOdd(n)) ||
+      (/spo|sat|oxygen/i.test(l.text) && numsOf(l.text.replace(/spo2/i, "")).some(spo2Odd)) ||
+      (/pulse|heart rate|\bhr\b/i.test(l.text) && n !== undefined && pulseOdd(n));
     if (odd) push(l.id, "stop", "range:" + l.text, "This reading looks wrong. Check it.");
+  }
+  // A reading from the front desk next to a different one said in the room: keep both, and ask. Never pick one quietly.
+  for (const d of v.lines.filter((x) => x.source === "desk" && x.section === "vital" && x.status !== "denied")) {
+    const a = readingOf(d.text); if (!a) continue;
+    const other = v.lines.find((x) => x.id !== d.id && x.source !== "desk" && x.section === "vital" && x.status !== "denied" && readingOf(x.text)?.kind === a.kind && readingOf(x.text)!.value !== a.value);
+    if (other) push(d.id, "check", `desk:${a.value}:${readingOf(other.text)!.value}`, `${LABEL[a.kind]} was ${a.value} at the desk and ${readingOf(other.text)!.value} in the room. Keep the right one.`);
   }
   if (T && hasAllergyTalk(T) && !v.lines.some((l) => l.section === "allergy"))
     push("note", "stop", "allergy-lost", "An allergy was talked about, but nothing is written under allergies.");

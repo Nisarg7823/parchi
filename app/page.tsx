@@ -7,6 +7,8 @@ import { History, LetterheadForm } from "@/components/Drawer";
 import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
 import { PaperList, PhotoButton, Trends } from "@/components/Papers";
 import { Slip } from "@/components/Slip";
+import { Waiting } from "@/components/Waiting";
+import { consentOf, deskLines, flushDone, markDone, patientOf, type DeskRow } from "@/lib/desk";
 import { Live, Speaks, Start, Talk, type Clip } from "@/components/Talk";
 import { blocking, forgetAcks, genericOf, isGap, openItems, runChecks, tagsOf, type Flag } from "@/lib/checks";
 import { Approve, type Row } from "@/components/Approve";
@@ -57,8 +59,10 @@ const isMinor = (age: string) => { const a = parseAge(age); return "unit" in a &
 const NORMALS = ["Chest clear", "Abdomen soft", "Throat normal", "No pallor", "No pedal oedema", "Heart sounds normal"];
 
 function Desk() {
-  const { sync } = useSession(); // null in the demo: visits stay in this browser, as before
+  const { sync, me } = useSession(); // null in the demo: visits stay in this browser, as before
   const [ready, setReady] = useState(false);
+  useEffect(() => { if (me?.role === "assistant") location.replace("/desk"); }, [me]); // the front desk has its own screen
+  useEffect(() => { if (!sync) return; flushDone(); addEventListener("online", flushDone); return () => removeEventListener("online", flushDone); }, [sync]);
   const [remote, setRemote] = useState<Visit[]>([]);
   const settingsOk = useRef(false);
   const [v, setV] = useState<Visit>(blankVisit);
@@ -330,11 +334,13 @@ function Desk() {
     const ns = [...mine, ...normals.filter((x) => !known.has(x.toLowerCase()))].slice(0, 8);
     setNormals(ns); save("normals", ns);
     setVisits(all); setHabits(h); save("habits", h);
-    if (sync) sync.save(done).catch(() => setNote("This device couldn't keep the slip for sending. Print it now."));
+    if (sync) { sync.save(done).catch(() => setNote("This device couldn't keep the slip for sending. Print it now.")); markDone(done.id); }
     else if (!save("visits", all)) setNote("This browser's storage is full, so this visit wasn't saved. Print it now.");
     scrollTo({ top: 0 });
   };
   const fresh = (x: Visit = blankVisit(), l?: Visit) => { run.current++; pcm.current.clear(); setClips([]); setMissed({ state: "idle", items: [] }); setNote(""); setBusy(""); setActive(""); setByHand(false); setPaperNote(""); setSwapId(""); setLeft(null); setTab("slip"); update(() => x); lr.current = l; setLast(l); scrollTo({ top: 0 }); };
+  /** A doctor took a waiting patient: the patient card, the allergy and the desk's readings fill in, and the visit keeps the id the desk made, so consent stays with it. */
+  const callIn = (r: DeskRow) => { if (working) return; if (!v.approvedAt && !empty) undoable("Called in the next patient"); fresh({ ...blankVisit(), id: r.visit, patient: patientOf(r.patient), lines: deskLines(r), consent: consentOf(r) }); };
   const sample = (i: number) => { const s = SAMPLES[i]; fresh({ ...blankVisit(), transcript: s.text, patient: { ...blankVisit().patient, ...s.patient } }, s.last ? SAMPLE_LAST() : undefined); write(); };
   /** Go to exactly the thing that is wrong: its own button, or the box for a blank. */
   /** The logo goes home: a finished or empty visit just resets; one in progress can be brought back with Undo. */
@@ -358,7 +364,7 @@ function Desk() {
     return pool.filter((x) => x.id !== v.id && ((nm.length >= 3 && x.patient.name.toLowerCase().startsWith(nm)) || (ph.length === 10 && x.patient.phone.replace(/\D/g, "") === ph))).slice(0, 3);
   }, [p.name, p.phone, pool, last, v.id]);
   const forRow = (id: string) => flags.filter((f) => f.target === id && !v.acked.includes(f.id));
-  const working = !!busy || rec !== "off", empty = !v.meds.length && v.lines.every((l) => l.id === "known-allergy");
+  const working = !!busy || rec !== "off", empty = !v.meds.length && v.lines.every((l) => l.id === "known-allergy" || l.id.startsWith("desk-")); // what the desk filled in is not a started slip, like the typed allergy
   const heardSets = spokenSets(sets, v.transcript).filter((s) => s.meds.some((m) => !v.meds.some((y) => medKey(y) === medKey(m))));
   const quote = [...v.lines, ...v.meds].find((x) => x.id === active)?.quote || missed.items.find((m) => m.id === active)?.quote || "";
 
@@ -432,7 +438,10 @@ function Desk() {
       {v.approvedAt ? (
         <Slip onEvent={sync ? (a) => sync.event(a, v.id) : undefined} onHistory={sync ? () => setPanel("log") : undefined} v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
       ) : stage === "start" ? (
+        <>
+        {sync && me && me.role !== "assistant" && <Waiting me={me.id} onCall={callIn} />}
         <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} consent={sync ? { state: v.consent?.answer ?? "unknown", minor: isMinor(v.patient.age), onYes: (by, g) => answer("yes", by, g), onNo: () => answer("no"), onReset: () => update((x) => ({ ...x, consent: undefined })) } : undefined} />
+        </>
       ) : stage === "live" ? (
         <Live speaks={speaks} patient={patientStrip} transcript={v.transcript} paused={rec === "paused"} level={level} waiting={clips.some((c) => c.state !== "failed")} note={note} onStop={stop} onPause={pause} />
       ) : (
