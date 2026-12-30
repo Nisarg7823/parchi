@@ -43,7 +43,7 @@ If any step fails, stop there.
 Keep the current link as the demo. Make a new Vercel project from the same code for the clinic, and:
 
 1. Add every setting from step 2 to its environment variables, for Production.
-2. In the project's Functions settings, set the region to **Mumbai (bom1)**.
+2. `vercel.json` already runs the app in Mumbai (bom1), next to the database.
 3. Deploy, then repeat step 3 on the live address.
 
 ## 5. Before real patients
