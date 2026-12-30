@@ -1,6 +1,6 @@
 import { bpOdd, LABEL, pulseOdd, readingOf, spo2Odd, tempOdd } from "./readings";
 import { drugsInText, endingTags, GENERICS, ingredients, isReviewed, resolveDrug, suggestDrug } from "./formulary";
-import { phoneOk } from "./fields";
+import { phoneProblem } from "./fields";
 import { days, freqAgrees, freqCues, hasAllergyTalk, hasKin, hasNegator, locate, numbersIn, numsOf, timesPerDay } from "./text";
 import type { Med, Visit } from "./types";
 
@@ -67,7 +67,7 @@ export function runChecks(v: Visit, last?: Visit): Flag[] {
 
   const p = v.patient;
   if (!p.name.trim()) push("patient", "stop", "name", "Add the patient's name.");
-  if (p.phone && !phoneOk(p.phone)) push("patient", "stop", "phone", "The phone number isn't complete. Finish it or clear it.");
+  if (phoneProblem(p.phone)) push("patient", "stop", "phone", phoneProblem(p.phone));
   const age = ageYears(p.age);
   if (age === null) push("patient", "stop", "age", "Add the patient's age. Dose checks need it.");
 

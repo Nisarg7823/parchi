@@ -5,7 +5,7 @@ import { parseAge } from "./Fields";
 import { PatientFields } from "./PatientBar";
 import { ASK_HINGLISH, wordingFor } from "@/lib/consent-text";
 import { enqueue, flushQueue, minutesSince, ORDER, queued, readingsText, type DeskRow, type Doctor, type Queued } from "@/lib/desk";
-import { phoneOk } from "@/lib/fields";
+import { phoneOk, phoneProblem } from "@/lib/fields";
 import { askRight, LABEL, oddReading, type Reading } from "@/lib/readings";
 import { load, save } from "@/lib/store";
 import { blankPatient, visitId, type Patient } from "@/lib/types";
@@ -62,7 +62,7 @@ function DeskList({ role }: { role: string }) {
     setErr(""); setDone("");
     const name = p.name.trim(), age = p.age.trim();
     if (!name || !age) return setErr("Add the name and the age.");
-    if (!phoneOk(p.phone)) return setErr("The phone number isn't complete. Finish it or clear it.");
+    if (phoneProblem(p.phone)) return setErr(phoneProblem(p.phone));
     const given = ORDER.filter((k) => rd[k]);
     for (const k of given) if (k === "bp" ? !/^\d{2,3}\/\d{2,3}$/.test(rd[k]!) : !rd[k]!.trim() || Number.isNaN(Number(rd[k]))) return setErr(`${FIELD[k]} isn't complete. Finish it or clear it.`);
     const odd = given.filter((k) => oddReading(k, rd[k]!));

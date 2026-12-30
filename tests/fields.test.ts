@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cleanClinicPhone, cleanNumber, cleanPhone, joinQty, joinSpan, parseQty, parseSpan, phoneOk, qtyWords } from "../lib/fields";
+import { cleanClinicPhone, cleanNumber, cleanPhone, joinQty, joinSpan, parseQty, parseSpan, phoneOk, phoneProblem, qtyWords } from "../lib/fields";
 
 describe("phone", () => {
   it.each([["98765abc43210", "9876543210"], ["98765432109999", "9876543210"], ["+91 98765 43210", "9876543210"], ["00919876543210", "9876543210"], ["09876543210", "9876543210"], ["9198765432", "9198765432"], ["९८७६५४३२१०", "9876543210"], ["૯૮૭૬૫૪૩૨૧૦", "9876543210"], ["abc", ""]])("%s", (a, b) => expect(cleanPhone(a)).toBe(b));
+  it("says what is really wrong", () => {
+    for (const ok of ["", "9876543210", "6000000000", "9123456780"]) expect(phoneProblem(ok)).toBe("");
+    expect(phoneProblem("98765")).toMatch(/isn't complete/); expect(phoneProblem("1234567890")).toMatch(/start with 6, 7, 8 or 9/); expect(phoneProblem("1234567890")).not.toMatch(/complete/);
+  });
   it("must be a full mobile number, or empty", () => { expect(phoneOk("")).toBe(true); expect(phoneOk("9876543210")).toBe(true); expect(phoneOk("98765")).toBe(false); expect(phoneOk("1234567890")).toBe(false); });
   it("clinic landline", () => expect(cleanClinicPhone("079-2654 x1234")).toBe("079-2654 1234"));
 });

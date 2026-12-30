@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { cleanNumber, cleanPhone, decimalsFor, joinQty, joinSpan, parseQty, parseSpan, phoneOk, UNITS, unitFor, type Span, type Unit } from "@/lib/fields";
+import { cleanNumber, cleanPhone, decimalsFor, joinQty, joinSpan, parseQty, parseSpan, phoneOk, phoneProblem, UNITS, unitFor, type Span, type Unit } from "@/lib/fields";
 
 /** A fixed prefix outside the box; digits only, at most 10. Never uses maxLength, so a pasted "+91 98765 43210" can be cleaned. */
 export function PhoneField({ value, onChange, label = "Phone", id = "phone" }: { value: string; onChange: (v: string) => void; label?: string; id?: string }) {
@@ -11,7 +11,7 @@ export function PhoneField({ value, onChange, label = "Phone", id = "phone" }: {
     <div className="fld">
       <label htmlFor={id}>{label}</label>
       <div className="affix"><span aria-hidden>+91</span><input id={id} data-field="phone" type="tel" inputMode="numeric" autoComplete="off" value={value} aria-invalid={bad || undefined} aria-describedby={bad ? id + "-err" : undefined} onChange={(e) => onChange(cleanPhone(e.target.value))} onBlur={() => setShown(true)} /></div>
-      {bad && <p className="err" id={id + "-err"}>Enter a 10-digit mobile number</p>}
+      {bad && <p className="err" id={id + "-err"}>{phoneProblem(value)}</p>}
     </div>
   );
 }

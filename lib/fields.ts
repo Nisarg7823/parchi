@@ -10,6 +10,8 @@ export function cleanPhone(raw: string): string {
   return d.slice(0, 10);
 }
 export const phoneOk = (s: string) => s === "" || /^[6-9]\d{9}$/.test(s);
+/** What is wrong with the number, or "". A full-length number with a wrong start must not be called incomplete. */
+export const phoneProblem = (s: string) => phoneOk(s) ? "" : /^[6-9]/.test(s) ? "The phone number isn't complete. Finish it or clear it." : "Indian mobile numbers start with 6, 7, 8 or 9. Check the number or clear it.";
 /** Clinic numbers can be landlines. */
 export const cleanClinicPhone = (raw: string) => latin(raw).replace(/[^\d+\-\s,/()]/g, "").slice(0, 40);
 
