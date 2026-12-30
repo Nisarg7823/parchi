@@ -13,5 +13,5 @@ export async function POST(req: Request) {
     const input = draftInput(transcript, last && Array.isArray(last.meds) ? { ...last, meds: last.meds.slice(0, 25) } : undefined), early = req.headers.get("x-draft") === "early";
     const r = await metered(g.me, { kind: early ? "early" : "draft", per: 20, urgent: !early, hold: holdText("draft", DRAFT_PROMPT.length + input.length) }, (m) => askJson(DRAFT_PROMPT, input, DRAFT_SCHEMA, undefined, m));
     return r instanceof Response ? r : reply(r.value, r.used);
-  } catch (e) { return failFrom(e); }
+  } catch (e) { return failFrom(e, "draft"); }
 }

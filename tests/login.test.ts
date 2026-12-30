@@ -137,7 +137,7 @@ describe("clinic mode never falls back to demo", () => {
       const saved = process.env[key]; delete process.env[key];
       try {
         for (const f of all) {
-          const name = f.replace(/^app\/api\//, "").replace(/\/route\.ts$/, ""); if (name === "health") continue;
+          const name = f.replace(/^app\/api\//, "").replace(/\/route\.ts$/, ""); if (name === "health" || name === "report") continue; // open on purpose: health reports, report only accepts allow-listed crash fields
           const m = await route(name); const fn = m.POST || m.GET;
           expect((await fn(req(`/api/${name}`, { method: "POST", body: { transcript: "x" } }))).status, name).toBe(503);
         }

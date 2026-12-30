@@ -1,6 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { report, whereAmI } from "../report";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 
 // The only door to the database. There is no plain "query" on purpose: every call runs either as one signed-in person,
@@ -14,7 +15,8 @@ function connect() {
 }
 export type Run = <T extends QueryResultRow>(sql: string, args?: unknown[]) => Promise<T[]>;
 async function inside<R>(role: "authenticated" | "service_role", user: string, work: (run: Run) => Promise<R>): Promise<R> {
-  const c: PoolClient = await connect().connect();
+  let c: PoolClient;
+  try { c = await connect().connect(); } catch (e) { void report({ code: "db_unreachable", ...whereAmI() }); throw e; } // only the fact that it failed is reported, never the error's words
   let broken: Error | undefined;
   try {
     await c.query("begin");

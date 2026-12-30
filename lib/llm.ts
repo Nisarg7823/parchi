@@ -1,10 +1,11 @@
 import "server-only";
 import { wavSeconds, type Spend } from "./prices";
+import { report, whereAmI } from "./report";
 
 /** Collects what each call used, for the spending cap. Filled even when the call fails or loses a race. */
 export type Meter = Spend[];
 
-export class AiError extends Error { constructor(public code: "no_key" | "quota" | "timeout" | "failed", msg: string) { super(msg); } }
+export class AiError extends Error { constructor(public code: "no_key" | "quota" | "timeout" | "failed", msg: string, public info?: { service: string; model: string; status: number }) { super(msg); } }
 
 /** The only thing that is ever logged about a failed call: who, what status, how long, our own code. Never what was said or what came back. */
 export const note = (service: string, model: string, status: number, ms: number, code: string) => console.error(JSON.stringify({ at: "ai", service, model, status, ms, code }));
@@ -91,7 +92,7 @@ async function gemini(model: string, system: string, parts: object[], schema: ob
   // A call we gave up on (too slow, or the other model won) may still be billed. No numbers came back, so it is counted by estimate.
   if (last.status === 408 || (cancel?.aborted && last.status === 0)) meter?.push({ service: "gemini", model, prompt: inTok, output: 500, estimated: true });
   if (!cancel?.aborted) note("gemini", model, last.status, Date.now() - t0, code);
-  throw new AiError(code, `${model} ${last.status}`);
+  throw new AiError(code, `${model} ${last.status}`, { service: "gemini", model, status: last.status });
 }
 
 async function groq(system: string, user: string, schema: object, ms: number, cancel?: AbortSignal, meter?: Meter): Promise<string> {
@@ -101,7 +102,7 @@ async function groq(system: string, user: string, schema: object, ms: number, ca
   if (r.status === 200) { try { const j = JSON.parse(r.text); meter?.push({ service: "groq", model: "openai/gpt-oss-120b", prompt: j.usage?.prompt_tokens ?? Math.ceil((system.length + user.length) / 2), output: j.usage?.completion_tokens ?? 1000, estimated: !j.usage }); return j.choices[0].message.content; } catch { note("groq", "gpt-oss-120b", 200, Date.now() - t0, "bad_reply"); throw new AiError("failed", "Bad reply"); } }
   if (r.status === 408 || (cancel?.aborted && r.status === 0)) meter?.push({ service: "groq", model: "openai/gpt-oss-120b", prompt: Math.ceil((system.length + user.length) / 2), output: 500, estimated: true });
   if (!cancel?.aborted) note("groq", "gpt-oss-120b", r.status, Date.now() - t0, r.status === 429 ? "quota" : "failed");
-  throw new AiError(r.status === 429 ? "quota" : "failed", `groq ${r.status}`);
+  throw new AiError(r.status === 429 ? "quota" : "failed", `groq ${r.status}`, { service: "groq", model: "gpt-oss-120b", status: r.status });
 }
 
 const parse = <T,>(s: string): T => JSON.parse(s.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, ""));
@@ -140,7 +141,7 @@ export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: str
       }
       const code = r.status === 429 ? "quota" : r.status === 408 ? "timeout" : "failed";
       note("sarvam", "saaras:v4", r.status, Date.now() - t0, code);
-      err = new AiError(code, `sarvam ${r.status}`);
+      err = new AiError(code, `sarvam ${r.status}`, { service: "sarvam", model: "saaras:v4", status: r.status });
       if (r.status !== 400) break;
     }
   }
@@ -173,4 +174,5 @@ export function guard(req: Request, perMinute: number): Response | null {
 }
 export const reply = (r: { out: unknown; by: string }, used: number | null = null) => Response.json(r.out, { headers: { "x-ai": r.by, ...(used === null ? {} : { "x-ai-used": String(used) }) } });
 export const fail = (status: number, code: string) => Response.json({ error: code }, { status });
-export const failFrom = (e: unknown) => (e instanceof AiError ? fail(e.code === "quota" ? 429 : e.code === "no_key" ? 503 : 502, e.code) : (console.error(JSON.stringify({ at: "route", code: "unexpected", type: e instanceof Error ? e.name : "unknown" })), fail(500, "failed")));
+/** An AI route's catch. A failure that got this far means every model was tried. It is reported with codes only, never the error's own words. */
+export const failFrom = (e: unknown, route = "") => (e instanceof AiError ? (e.code !== "quota" && e.code !== "no_key" && void report({ code: route === "transcribe" ? "speech_failed" : "ai_failed", route, ...e.info, ...whereAmI() }),  fail(e.code === "quota" ? 429 : e.code === "no_key" ? 503 : 502, e.code)) : (console.error(JSON.stringify({ at: "route", code: "unexpected", type: e instanceof Error ? e.name : "unknown" })), void report({ code: "route_crashed", route, ...whereAmI() }), fail(500, "failed")));

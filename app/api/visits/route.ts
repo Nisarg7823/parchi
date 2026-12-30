@@ -1,5 +1,6 @@
 import { fail } from "@/lib/llm";
 import { asPerson } from "@/lib/server/db";
+import { report, whereAmI } from "@/lib/report";
 import { gate } from "@/lib/server/gate";
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,8 @@ export async function POST(req: Request) {
       const [t] = await asPerson(me, (run) => run<Row>("select rev, data, updated_at, approved_at from public.visits where id = $1", [v.id as string])).catch(() => []);
       return Response.json({ error: /frozen/.test(m) ? "approved_is_frozen" : "changed_elsewhere", theirs: t ? { rev: t.rev, visit: t.data, updatedAt: t.updated_at } : null }, { status: 409 });
     }
-    return fail(/violates|row-level|permission/.test(m) ? 400 : 503, /violates|row-level|permission/.test(m) ? "refused" : "database");
+    const code = (e as { code?: string }).code || "", refused = /^(22|23)/.test(code) || code === "42501" || /row-level|permission denied/.test(m); // data the server won't take, not a database that is down
+    if (refused) void report({ code: "save_refused", route: "visits", ...whereAmI() }); // a reason we don't know about: someone should look
+    return fail(refused ? 400 : 503, refused ? "refused" : "database");
   }
 }

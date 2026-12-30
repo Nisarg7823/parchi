@@ -14,5 +14,5 @@ export async function POST(req: Request) {
     if (head[0] !== 0xff || head[1] !== 0xd8) return fail(415, "photo_type");
     const r = await metered(g.me, { kind: "papers", per: 12, urgent: false, hold: holdText("papers", PAPER_PROMPT.length + 20, 1) }, (m) => askJson(PAPER_PROMPT, "Read this photo.", PAPER_SCHEMA, Buffer.from(b).toString("base64"), m));
     return r instanceof Response ? r : reply(r.value, r.used);
-  } catch (e) { return failFrom(e); }
+  } catch (e) { return failFrom(e, "papers"); }
 }

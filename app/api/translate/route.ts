@@ -14,5 +14,5 @@ export async function POST(req: Request) {
     const system = TRANSLATE_PROMPT(LANGS[lang as Lang].english), input = JSON.stringify(lines);
     const r = await metered(g.me, { kind: "translate", per: 20, urgent: true, hold: holdText("translate", system.length + input.length) }, (m) => askJson<{ lines: string[] }>(system, input, TRANSLATE_SCHEMA, undefined, m));
     return r instanceof Response ? r : reply(r.value, r.used);
-  } catch (e) { return failFrom(e); }
+  } catch (e) { return failFrom(e, "translate"); }
 }

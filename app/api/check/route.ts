@@ -13,5 +13,5 @@ export async function POST(req: Request) {
     const input = `TRANSCRIPT:\n<<<\n${transcript}\n>>>\n\nNOTE:\n<<<\n${note}\n>>>`;
     const r = await metered(g.me, { kind: "check", per: 20, urgent: true, hold: holdText("check", CHECK_PROMPT.length + input.length) }, (m) => askJson(CHECK_PROMPT, input, CHECK_SCHEMA, undefined, m));
     return r instanceof Response ? r : reply(r.value, r.used);
-  } catch (e) { return failFrom(e); }
+  } catch (e) { return failFrom(e, "check"); }
 }
