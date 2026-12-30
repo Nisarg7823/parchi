@@ -52,5 +52,5 @@ Keep the current link as the demo. Make a new Vercel project from the same code 
 - **Spending limits at Google and Sarvam,** in case a key leaks. Parchi's own limit can't help then.
 - **Alerts.** Make a webhook in a Discord channel and set it as `ALERT_WEBHOOK_URL`. Point a free uptime monitor at `/api/health?deep=1` every 5 minutes.
 - **Speech.** With `npm run dev` in demo mode (no `PARCHI_MODE`), open `/speech-test` and read the 12 lines.
-- **Bigger medicine list.** Follow `data/README.md`, run `npm run build-medicines`, read the counts it prints, and commit `public/medicines.json`.
+- **Medicine list.** The imported names are already in `public/medicines.json`. Nobody has reviewed them, so the app always asks the doctor about them. To rebuild it, follow `data/README.md`.
 - **People.** A doctor to review the medicine rules, native readers for the consent wording and dose phrases, and a lawyer for privacy and medical device rules.

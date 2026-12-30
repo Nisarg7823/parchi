@@ -66,7 +66,7 @@ After one visit online the app opens without internet, for a day after the last 
 
 ## Medicine names
 
-Names have four levels: **reviewed** (the hand-written list), **confirmed** (a doctor in this clinic said what it is), **listed** (from an imported list, shown with a check) and **unknown** (a stop). `npm run build-medicines` makes the imported list from the two files described in `data/README.md`. Until that has been run, there are no listed names and everything else works.
+Names have four levels: **reviewed** (the hand-written list), **confirmed** (a doctor in this clinic said what it is), **listed** (from an imported list, shown with a check) and **unknown** (a stop). `npm run build-medicines` makes the imported list from the two files described in `data/README.md`. It keeps about 76,000 names and drops every brand whose ingredient list may be incomplete, so a combination is often "unknown" rather than wrong.
 
 ## Tests
 

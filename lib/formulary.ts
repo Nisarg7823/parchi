@@ -357,7 +357,7 @@ export const ALL_NAMES = [...NAMES.keys()]; // reviewed and confirmed names only
 // ---- imported and confirmed names ----
 const LISTED = new Map<string, Hit>();
 /** The warning group a name's ending adds. It can only add one, never take one away. */
-export const endingTags = (ing: string): string[] => [/cillin$/.test(ing) && "penicillin", /^(cef|ceph)/.test(ing) && "cephalosporin", /floxacin$/.test(ing) && "quinolone"].filter(Boolean) as string[];
+export const endingTags = (ing: string): string[] => [/cillin\b/.test(ing) && "penicillin", /^(cef|ceph)/.test(ing) && "cephalosporin", /floxacin$/.test(ing) && "quinolone"].filter(Boolean) as string[];
 const sameParts = (a: string, b: string) => a.split(" + ").sort().join("|") === b.split(" + ").sort().join("|");
 /** The rules for these ingredients: a reviewed entry if there is one, otherwise a bare one with only the warning groups the ingredients carry. No strengths, and no highest dose is ever made up. */
 export function genericFor(comp: string): Generic {
@@ -365,7 +365,7 @@ export function genericFor(comp: string): Generic {
   const id = parts.join(" + "), known = GENERICS.get(id) || [...GENERICS.values()].find((g) => g.id.includes("+") && parts.length > 1 && sameParts(g.id, id));
   if (known) return known;
   const tags = new Set<string>();
-  for (const i of parts) { GENERICS.get(i)?.tags.forEach((t) => tags.add(t)); endingTags(i).forEach((t) => tags.add(t)); }
+  for (const i of parts) { GENERICS.get(i.replace(/^s-/, ""))?.tags.forEach((t) => tags.add(t)); endingTags(i).forEach((t) => tags.add(t)); }
   return { id, tags: [...tags], strengths: [], max: 0, unit: "mg" };
 }
 /** An ingredient the reviewed list has rules for. */

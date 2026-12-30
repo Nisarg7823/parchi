@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 // The bigger medicine list: four levels of trust, what each one shows the doctor, and the script that builds the file.
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { runChecks } from "../lib/checks";
 import { ALL_NAMES, drugsInText, ingredientChoices, listedCount, resolveDrug, searchDrug, setConfirmed, setListed } from "../lib/formulary";
-import { buildMedicines, csvRows, ingredientOf, parseJanAushadhi } from "../lib/medicine-build";
+import { buildMedicines, csvRows, ingredientOf, parseJanAushadhi, plainName } from "../lib/medicine-build";
 import { SAMPLES } from "../lib/samples";
 import { asPerson, closeDb } from "../lib/server/db";
 import { blankMed, blankVisit, type Line, type Med } from "../lib/types";
@@ -101,8 +102,8 @@ describe("building the file", () => {
 7   107   ??? 12 xx
 8   108   Foobarol Tablets IP 10 mg   10's   5.00
 Page 2 of 9`;
-  const row = (name: string, disc: string, c1: string, c2 = "", type = "allopathy") => `"${name}",100,${disc},Maker,${type},strip of 10,"${c1}","${c2}"`;
-  const CSV = ["name,price(₹),Is_discontinued,manufacturer_name,type,pack_size_label,short_composition1,short_composition2",
+  const row = (name: string, disc: string, c1: string, c2 = "", type = "allopathy", full = c2 ? `${c1} + ${c2}` : "") => `"${name}",100,${disc},Maker,${type},strip of 10,"${c1}","${c2}","${full}"`;
+  const CSV = ["name,price(₹),Is_discontinued,manufacturer_name,type,pack_size_label,short_composition1,short_composition2,salt_composition",
     row("Ranzol 150 Tablet", "FALSE", "Ranitidine (150mg)"), row("Ranzol 300 Tablet", "FALSE", "Ranitidine (300mg)"),
     row("Doubl Tablet", "FALSE", "Ranitidine (150mg)"), row("Doubl Plus Tablet", "FALSE", "Paracetamol (500mg)"),  // "plus" is cut from names, so these collide: two compositions
     row("Oldie Tablet", "TRUE", "Ranitidine (150mg)"),
@@ -131,6 +132,32 @@ Page 2 of 9`;
   it("the built file loads, and a name in it behaves as 'listed'", () => {
     const { file } = buildMedicines(JA, CSV), brands: Record<string, string> = {}; for (const [n, i] of Object.entries(file.brands)) brands[n] = file.comps[i];
     setListed(brands, file.ingredients); expect(resolveDrug("Ranzol")!.level).toBe("listed"); expect(resolveDrug("Combo")!.generic.id).toBe("paracetamol + ranitidine"); expect(ingredientChoices()).toContain("foobarol");
+  });
+  it("never shows a brand with an ingredient missing: two ingredients count only when the full list confirms them", () => {
+    const csv = [CSV, row("Trioz Syrup", "FALSE", "Paracetamol (5mg)", "Ranitidine (1mg)", "allopathy", "Paracetamol (5mg) + Ranitidine (1mg) + Foobarol (2mg)"), row("Hidden Tablet", "FALSE", "Paracetamol (5mg)", "Ranitidine (1mg)", "allopathy", ""), row("Hidden 5 Tablet", "FALSE", "Paracetamol (5mg)")].join("\n");
+    const { file, report } = buildMedicines(JA, csv);
+    expect(file.comps[file.brands.trioz]).toBe("foobarol + paracetamol + ranitidine"); expect(file.brands.hidden).toBeUndefined();
+    expect(report.brands.dropped["brand left out: may have more ingredients than the file shows"]).toBe(1);
+  });
+  it("a salt's name keeps the ingredient's rules", () => {
+    expect(["Diclofenac Sodium (50mg)", "Amoxycillin Trihydrate", "Metoprolol Succinate", "Cefuroxime Axetil", "Divalproex Sodium", "Thyroxine Sodium"].map(plainName)).toEqual(["diclofenac", "amoxicillin", "metoprolol", "cefuroxime", "valproate", "levothyroxine"]);
+    expect(["Sodium Chloride", "Potassium Magnesium Citrate", "Azelastine Hydrochloride"].map(plainName)).toEqual(["sodium chloride", "potassium magnesium citrate", "azelastine"]);
+  });
+  it("the built list keeps warning groups under other names", () => {
+    const { file } = buildMedicines(JA + "\n9 109 Co-Trimoxazole Tablets IP", CSV + "\n" + row("Zztrim Tablet", "FALSE", "Co-Trimoxazole"));
+    setListed({ zztrim: file.comps[file.brands.zztrim], zzpen: "penicillin g", zzmet: "s-metoprolol" });
+    expect(resolveDrug("zztrim")!.generic.tags).toContain("sulfa"); expect(resolveDrug("zzpen")!.generic.tags).toContain("penicillin"); expect(resolveDrug("zzmet")!.generic.tags).toContain("betablocker");
+  });
+  it("the committed list: no unknown references, nothing reviewed is overridden, and no known three-ingredient brand is cut to two", () => {
+    const f = JSON.parse(readFileSync("public/medicines.json", "utf8")) as { ingredients: string[]; comps: string[]; brands: Record<string, number> };
+    expect(Object.keys(f.brands).length).toBeGreaterThan(50_000); expect(Object.values(f.brands).every((i) => !!f.comps[i])).toBe(true);
+    for (const n of ["dolo", "augmentin", "rantac", "glycomet trio", "ascoril"]) expect(f.brands[n], n).toBeUndefined();
+  });
+  it("reads the ways Jan Aushadhi writes combinations", () => {
+    expect(ingredientOf("Chlorzoxazone 500mg, Diclofenac 50mg and Paracetamol 325mg Tablets")).toBe("chlorzoxazone + diclofenac + paracetamol");
+    expect(ingredientOf("Risperidone 2mg Trihexyphenidyl 2 mg Tablets (mouth Dissolving )")).toBe("risperidone + trihexyphenidyl");
+    expect(ingredientOf("Metformin 500mg (Prolonged release) and Glimepiride 0.5mg Tablets IP")).toBe("metformin + glimepiride");
+    expect(ingredientOf("Betamethasone Valerate 0.1%w/w and Neomycin Sulfate 0.5%w/w Cream")).toBe("betamethasone valerate + neomycin sulfate");
   });
   it("refuses a brand list without the columns it needs", () => { expect(() => buildMedicines(JA, "a,b\n1,2")).toThrow(/needs the columns/); });
   it("reads quoted commas and quotes", () => { expect(csvRows('a,"b, c","d ""e"""\n1,2,3\n')).toEqual([["a", "b, c", 'd "e"'], ["1", "2", "3"]]); });

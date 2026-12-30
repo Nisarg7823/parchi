@@ -1,14 +1,13 @@
 // npm run build-medicines
 // Reads data/ (git ignores it) and writes public/medicines.json, the only thing that is committed. See data/README.md for the two source files.
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { buildMedicines } from "../lib/medicine-build";
 
 const need = (p: string) => { if (!existsSync(p)) { console.error(`Missing ${p}. See data/README.md.`); process.exit(1); } return p; };
 let ja: string;
 if (existsSync("data/janaushadhi.txt")) ja = readFileSync("data/janaushadhi.txt", "utf8");
-else { try { ja = execFileSync("pdftotext", ["-layout", need("data/janaushadhi.pdf"), "-"], { encoding: "utf8", maxBuffer: 1 << 28 }); } catch (e) { console.error("Couldn't turn the PDF into text (is pdftotext installed?). Put its text in data/janaushadhi.txt instead."); process.exit(1); } }
-const { file, report } = buildMedicines(ja, readFileSync(need("data/indian_medicine_data.csv"), "utf8"));
+else { console.error("Missing data/janaushadhi.txt. data/README.md says how to make it from the PDF."); process.exit(1); }
+const { file, report } = buildMedicines(ja, readFileSync(need("data/updated_indian_medicine_data.csv"), "utf8"));
 const j = report.janAushadhi;
 console.log(`Jan Aushadhi: ${j.rows} rows, ${j.read} read, dropped ${JSON.stringify(j.dropped)}, ${j.ingredients} ingredients accepted`);
 console.log(`Brand list: ${report.brands.rows} rows, ${report.brands.kept} brand names kept, dropped ${JSON.stringify(report.brands.dropped)}`);
