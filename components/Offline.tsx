@@ -17,8 +17,9 @@ export function Offline() {
         reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", seen));
         setInterval(() => reg.update().catch(() => {}), 30 * 60_000);
       }).catch(() => {});
-      let reloading = false;
-      navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloading && !isWorking()) { reloading = true; location.reload(); } });
+      // Reload only for an update the person asked for ("Refresh"). The very first install takes over quietly: reloading then would wipe what is being typed.
+      const hadWorker = !!navigator.serviceWorker.controller; let reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadWorker && !reloading) { reloading = true; location.reload(); } });
     }
     return () => { removeEventListener("online", on); removeEventListener("offline", out); clearInterval(tick); };
   }, []);

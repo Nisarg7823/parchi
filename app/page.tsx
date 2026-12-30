@@ -23,7 +23,7 @@ import { SAMPLE_LAST, SAMPLES } from "@/lib/samples";
 import { LANGS, lineText, noteText } from "@/lib/slip";
 import { timeForDraft, words } from "@/lib/early";
 import { forget, forgetAll, forgetVisit, keep, kept } from "@/lib/keep";
-import type { Spoken } from "@/lib/spoken";
+import { COMMON_TERMS, type Spoken } from "@/lib/spoken";
 import { BLANK_HEAD, learn, lineKeyOf, load, medKey, mergeDraft, readMissed, save, spokenSets } from "@/lib/store";
 import { blankMed, blankVisit, uid, type Habit, type Letterhead, type Line, type Med, type MedSet, type Missed, type Section, type Visit } from "@/lib/types";
 
@@ -195,7 +195,7 @@ function Desk() {
       const p = pcm.current.get(id); if (!p) return;
       const mark = `[part ${id} not heard]`;
       setClips((c) => c.map((x) => (x.id === id ? { ...x, state: "busy" } : x)));
-      const terms = Object.values(vr.current.meds).map((m) => m.brand).concat(Object.keys(load<Record<string, Habit>>("habits", {}))).filter(Boolean).slice(0, 20).concat(["Dolo", "Pan-D", "Augmentin", "Azithral", "Telma", "Glycomet", "Ecosprin", "Montair-LC", "Combiflam", "Thyronorm", "Zerodol-SP", "Meftal-Spas", "Amlokind", "Cetzine", "Omez", "Taxim-O"]);
+      const terms = Object.values(vr.current.meds).map((m) => m.brand).concat(Object.keys(load<Record<string, Habit>>("habits", {}))).filter(Boolean).slice(0, 20).concat(COMMON_TERMS);
       let code = "failed";
       for (let a = 0; a < 2; a++) {
         try {

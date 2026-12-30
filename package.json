@@ -1,6 +1,6 @@
 {
   "name": "parchi",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -9,7 +9,8 @@
     "test": "vitest run",
     "eval": "tsx scripts/eval.mts",
     "add-clinic": "tsx --conditions=react-server --env-file=.env.local scripts/add-clinic.mts",
-    "build-medicines": "tsx scripts/build-medicines.mts"
+    "build-medicines": "tsx scripts/build-medicines.mts",
+    "test:browser": "playwright test"
   },
   "engines": {
     "node": ">=20.9"

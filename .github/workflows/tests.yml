@@ -19,6 +19,6 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build
-      # Browser tests arrive in the last phase; this step skips itself until then.
+      # Browser tests, at a desktop and a phone size.
       - run: |
-          if [ -d tests/browser ]; then npx playwright install --with-deps chromium && npx playwright test --project=chromium; else echo "no browser tests yet"; fi
+          npx playwright install --with-deps chromium && npx playwright test

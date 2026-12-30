@@ -4,3 +4,5 @@ export const SPOKEN = {
   "ta-IN": ["தமிழ்", "Tamil"], "te-IN": ["తెలుగు", "Telugu"], "kn-IN": ["ಕನ್ನಡ", "Kannada"], "ml-IN": ["മലയാളം", "Malayalam"], "pa-IN": ["ਪੰਜਾਬੀ", "Punjabi"], "od-IN": ["ଓଡ଼ିଆ", "Odia"],
 } as const;
 export type Spoken = keyof typeof SPOKEN;
+/** Medicine names the speech service is told to expect, on every call. */
+export const COMMON_TERMS = ["Dolo", "Pan-D", "Augmentin", "Azithral", "Telma", "Glycomet", "Ecosprin", "Montair-LC", "Combiflam", "Thyronorm", "Zerodol-SP", "Meftal-Spas", "Amlokind", "Cetzine", "Omez", "Taxim-O"];

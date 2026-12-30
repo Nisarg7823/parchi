@@ -30,7 +30,7 @@ export function Waiting({ me, onCall }: { me: string; onCall: (r: DeskRow) => vo
         {mine.map((r) => (
           <li key={r.id}>
             <span className="tok">{r.token}</span>
-            <span className="who"><span className="nm"><b>{r.patient.name}</b>, {r.patient.age} · {minutesSince(r.at, now)} min{r.patient.allergy && <span className="dallergy"> Allergy: {r.patient.allergy}</span>}</span>{readingsText(r.readings) && <small>{readingsText(r.readings)}</small>}</span>
+            <span className="dwho"><span className="nm"><b>{r.patient.name}</b>, {r.patient.age} · {minutesSince(r.at, now)} min{r.patient.allergy && <span className="dallergy"> Allergy: {r.patient.allergy}</span>}</span>{readingsText(r.readings) && <small>{readingsText(r.readings)}</small>}</span>
             <button className="go" disabled={!!busy} onClick={() => call(r)}>Call in</button>
           </li>
         ))}
