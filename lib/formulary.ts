@@ -373,6 +373,7 @@ export function resolveDrug(raw: string): Hit | undefined {
   // "dolo tablet for fever" -> dolo; but "telma x" must not silently become telma
   const bare = n.replace(/\d+/g, "").replace(/\s+/g, " ").trim(); // "dolo650"
   if (NAMES.has(bare)) return NAMES.get(bare);
+  if (INDIC.test(raw)) return drugsInText(raw)[0]?.hit;
   const first = n.replace(/\s+(ka|ki|ke|for|at|to)\b.*$/, "");
   return NAMES.get(first);
 }
@@ -400,6 +401,43 @@ export function searchDrug(q: string): Hit[] {
 }
 export const ingredients = (g: string) => g.toLowerCase().split(" + ").map((s) => s.trim()).filter(Boolean);
 
+// ---- medicine names written in Indian scripts ----
+// The scripts share one layout, 0x80 apart, so one table covers Gujarati, Hindi, Tamil, Telugu, Bengali and Kannada.
+const CONS = "k kh g gh n ch chh j jh n t th d dh n t th d dh n n p f b bh m y r r l l l v sh sh s h".split(" ");
+export function roman(w: string): string {
+  let out = "", bare = false;
+  for (const ch of w.normalize("NFC")) {
+    const c = ch.codePointAt(0)!;
+    if (c < 0x900 || c > 0xd7f) { if (bare) out += "a"; bare = false; out += ch; continue; }
+    const o = (c - 0x900) % 0x80;
+    if (o >= 0x15 && o <= 0x39) { if (bare) out += "a"; out += CONS[o - 0x15]; bare = true; continue; }
+    if (o === 0x4d || o === 0x3c) { if (o === 0x4d) bare = false; continue; } // joined letters
+    const v = o <= 0x14 && o >= 0x05 ? o : o >= 0x3e && o <= 0x4c ? o - 0x38 : 0;
+    const vowel = v ? ({ 5: "a", 6: "a", 7: "i", 8: "i", 9: "u", 10: "u", 11: "ri", 13: "e", 14: "e", 15: "e", 16: "e", 17: "o", 18: "o", 19: "o", 20: "o" } as Record<number, string>)[v] || "" : "";
+    if (vowel) { out += vowel; bare = false; } else if (o >= 0x01 && o <= 0x03) { if (bare) out += "a"; bare = false; out += "n"; }
+  }
+  return out;
+}
+/** How a name sounds: consonants only, with letters that sound alike made the same. */
+const sound = (s: string) => {
+  const x = s.toLowerCase().replace(/[^a-z]/g, "").replace(/ph/g, "f").replace(/x/g, "ks").replace(/ck|q/g, "k").replace(/c(?=[eiy])/g, "s").replace(/ch+/g, "C").replace(/c/g, "k").replace(/sh/g, "s").replace(/([gkjtdb])h/g, "$1").replace(/w/g, "v").replace(/z/g, "j").replace(/g(?=[ei])/g, "j");
+  return (/^[aeiou]/.test(x) ? "a" : "") + x.replace(/[aeiouy]/g, "").replace(/h/g, "").replace(/(.)\1+/g, "$1");
+};
+const flat = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "").replace(/c(?=[eiy])/g, "s").replace(/ee|ea|y/g, "i").replace(/oo/g, "u").replace(/ph/g, "f").replace(/([gkjtdb])h/g, "$1").replace(/z/g, "j").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
+const LETTER: Record<string, string> = { di: "d", pi: "p", ech: "h", hech: "h", espi: "sp", elsi: "lc", em: "am", eem: "am", o: "o", ti: "t", jipi: "gp" };
+let bySound: Map<string, string[]> | null = null;
+export function indicDrug(words: string[]): string | null {
+  const r = words.map(roman), joined = r.map((w, i) => (i ? LETTER[w] ?? w : w)).join(" ");
+  if (NAMES.has(joined) && !AMBIGUOUS.has(joined)) return joined;
+  if (!bySound) { bySound = new Map(); for (const n of ALL_NAMES) if (!n.includes("+") && !AMBIGUOUS.has(n)) { const k = sound(n); bySound.set(k, [...(bySound.get(k) || []), n]); } }
+  const near = (bySound.get(sound(joined)) || []).filter((n) => n.split(" ").length === words.length || words.length === 1);
+  const f = flat(joined);
+  // Short names must match on their vowels too; long ones may differ a little.
+  const ok = near.map((n) => [lev(flat(n), f), n] as const).filter(([d, n]) => (sound(n).length >= 4 ? d <= 3 : sound(n).length === 3 ? d <= 1 : d === 0 && n.length >= 4)).sort((a, b) => a[0] - b[0]);
+  return ok[0]?.[1] ?? null;
+}
+const INDIC = /[\u0900-\u0d7f]/;
+
 const AMBIGUOUS = new Set(["pan", "mox", "advent", "zinc", "warf", "aten", "candid", "insulin", "sumo", "antacid", "multivitamin", "vitamin c", "vitamin d", "ors", "pause"]);
 /** Medicine names that appear in free text. Longest names win, so "telma h" is not also "telma". */
 export function drugsInText(text: string): { hit: Hit; index: number; length: number }[] {
@@ -415,6 +453,21 @@ export function drugsInText(text: string): { hit: Hit; index: number; length: nu
       if (taken.some(([a, b]) => i < b && e > a)) continue;
       taken.push([i, e]);
       out.push({ hit: NAMES.get(n)!, index: i, length: n.length });
+    }
+  }
+  if (INDIC.test(text)) {
+    const w = [...text.matchAll(/[\p{L}\p{M}]+/gu)];
+    for (let i = 0; i < w.length; i++) {
+      if (!INDIC.test(w[i][0])) continue;
+      for (const n of [3, 2, 1]) {
+        const part = w.slice(i, i + n);
+        if (part.length < n || (n > 1 && part.some((x, k) => k && !LETTER[roman(x[0])]))) continue;
+        const name = indicDrug(part.map((x) => x[0]));
+        if (!name) continue;
+        const last = part[n - 1];
+        out.push({ hit: NAMES.get(name)!, index: w[i].index!, length: last.index! + last[0].length - w[i].index! });
+        i += n - 1; break;
+      }
     }
   }
   return out.sort((a, b) => a.index - b.index);

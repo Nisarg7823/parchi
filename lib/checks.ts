@@ -43,7 +43,7 @@ export function doseMg(m: Med): number | null {
   return v * (qn && !/mg|ml|puff/.test(q) ? qn : 1);
 }
 
-const REFUSED = /\b(band kar|bandh kar|zaroorat nahi|zarurat nahi|jarurat nahi|nahi dena|nahi doonga|nahi dunga|nahi likh|mat lena|mat lo|mat do|not needed|no need|don't take|stop taking|stop it)|बंद कर|ज़रूरत नहीं|जरूरत नहीं|मत लेना|બંધ કર|જરૂર નથી/i;
+const REFUSED = /\b(band kar|bandh kar|zaroorat nahi|zarurat nahi|jarurat nahi|nahi dena|nahi doonga|nahi dunga|nahi likh|mat lena|mat lo|mat do|not needed|no need|don't take|stop taking|stop it)|बंद कर|ज़रूरत नहीं|जरूरत नहीं|मत लेना|બંધ કર|જરૂર નથી|ન લેતા|ના લેતા|નહીં લેવાની|નહી લેવાની|લેવાની નથી/i;
 const REACTED = /\b(rash|reaction|sooj|suj gaya|swell|swollen|suit nahi|chakatte|anaphyla|hives|behosh)|सूज|चकत्ते|रिएक्शन|સોજ/i;
 const PAST = /\b(tha|thi|the|gaya|gayi|had|got|last time|pichli|pehle|hua|hui)\b|था|थी|गया|हुआ|હતું|થયું/i;
 const ALLERGY: [string, RegExp][] = [

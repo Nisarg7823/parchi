@@ -23,14 +23,15 @@ To run it on your own machine, copy `.env.example` to `.env.local`, fill in the 
 
 ## How it works
 
+0. **Old papers (optional).** A photo of an old prescription, strip or lab report is read into a list. Nothing goes on the slip until the doctor taps it. The photo isn't kept.
 1. **Listen.** While recording, a short list shows what hasn't been said yet: allergies, strength, how often, days, when to come back. The browser cuts audio at pauses into clips under 30 seconds and sends each one during the visit. Silent clips are never sent.
-2. **Write.** One AI call turns the words into short lines and medicines. Every item must carry the exact words it came from. Anything not said stays blank.
+2. **Write.** A first draft is written while they are still talking, so the slip is there at Stop. The last words are then added. One AI call turns the words into short lines and medicines. Every item must carry the exact words it came from. Anything not said stays blank.
 3. **Check, in plain code** (`lib/checks.ts`). Is the quote in the transcript? Was that number spoken? Does the frequency match? Is that strength sold? Then allergies, repeated ingredients, child doses, pregnancy, kidney disease and a short list of dangerous pairs.
 4. **Look for gaps.** A second AI call lists facts in the conversation that aren't on the slip.
 5. **Approve.** Blocked until every red item is fixed or confirmed.
 6. **Print.** Dose instructions in 8 languages come from fixed phrases, not from the AI. Sun and moon pictures show when to take each one.
 
-Visits, medicine sets and habits stay in the browser. There is no database.
+Audio that couldn't be sent is kept on the device and retried, then deleted. Visits, medicine sets and habits stay in the browser. Each visit keeps what the AI wrote beside what the doctor approved. There is no database.
 
 ## Tests
 

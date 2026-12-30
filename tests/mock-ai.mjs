@@ -12,16 +12,17 @@ const DRAFTS = [
     meds: [M({ heard: "Glycomet", brand: "Glycomet", generic: "metformin", strength: "1000 mg", freq: "1-0-1", timing: "after food", duration: "1 month", action: "continue", quote: "Glycomet 500 ki jagah 1000 kar do, subah shaam khaane ke baad" }), M({ heard: "Telma", brand: "Telma", generic: "telmisartan", strength: "40 mg", qty: "1 tablet", freq: "1-0-0", duration: "30 days", action: "continue", quote: "Same dawai continue karo" }), M({ heard: "Atorva", brand: "Atorva", generic: "atorvastatin", strength: "10 mg", qty: "1 tablet", freq: "0-0-1", duration: "30 days", action: "continue", quote: "Same dawai continue karo" })] }],
   ["Calpol syrup", { patient: P, lines: [L("complaint", "Cough, runny nose x 2 days", "do din se khansi aur naak beh rahi hai"), L("diagnosis", "Viral URTI", "Viral URTI hai")], meds: [M({ heard: "Calpol", brand: "Calpol", generic: "paracetamol", strength: "250 mg/5 ml", form: "syrup", qty: "4 ml", freq: "SOS", note: "for fever, 6 hours apart", quote: "Calpol syrup 250 mg per 5 ml, 5 ml, nahi 4 ml do, bukhar ho tabhi" })] }],
   ["Zerodol P", { patient: P, lines: [L("complaint", "Knee pain x 6 months", "ઘૂંટણમાં દુખાવો છે, છ મહિનાથી"), L("history", "Kidney function reduced, creatinine 1.8", "kidney થોડી નબળી છે, creatinine 1.8 હતું"), L("vital", "BP 146/88", "BP 146/88"), L("diagnosis", "Osteoarthritis", "Osteoarthritis છે")], meds: [M({ heard: "Zerodol P", brand: "Zerodol P", generic: "aceclofenac + paracetamol", freq: "1-0-1", timing: "after food", duration: "5 days", quote: "Zerodol P લખું છું, સવારે અને રાત્રે જમ્યા પછી, 5 દિવસ" }), M({ heard: "Shelcal 500", brand: "Shelcal", generic: "calcium carbonate + vitamin d3", strength: "500 mg", freq: "OD", duration: "1 month", quote: "Shelcal 500 દિવસમાં એક વાર, એક મહિનો" })] }],
+  ["teen din se bukhar", { patient: P, lines: [L("complaint", "Fever x 3 days", "teen din se bukhar aa raha hai")], meds: [] }],
   ["", { patient: P, lines: [L("complaint", "Cough x 2 days", "do din se khansi hai")], meds: [] }],
 ];
 let clip = 0, down = false;
-const SPEECH = ["do din se khansi hai", "Cetzine 10 raat ko 3 din"];
+const SPEECH = process.env.LONG ? ["Haan bataiye. Doctor teen din se bukhar aa raha hai, badan dard bhi hai, khansi nahi hai, ulti nahi hai, neend theek hai, kaam pe jaa raha hoon, ghar mein sab theek hain, koi purani bimari nahi hai", "Koi dawai se allergy? Nahi. Dolo likh raha hoon, din mein teen baar khaane ke baad, paanch din"] : ["do din se khansi hai", "Cetzine 10 raat ko 3 din"];
 const seen = [];
 http.createServer((req, res) => {
   let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => {
     const send = (s, j) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
-    if (req.url === "/down") { down = true; return send(200, {}); } if (req.url === "/up") { down = false; return send(200, {}); } if (req.url === "/seen") return send(200, seen);
-    const model = req.url.split("/").pop().split(":")[0], j = JSON.parse(b), sys = j.systemInstruction.parts[0].text, user = j.contents[0].parts[0].text || "";
+    if (req.url === "/down") { down = true; return send(200, {}); } if (req.url === "/up") { down = false; return send(200, {}); } if (req.url === "/reset") { clip = 0; seen.length = 0; return send(200, {}); } if (req.url === "/seen") return send(200, seen);
+    const isPhoto = b.includes("image/jpeg"); const model = req.url.split("/").pop().split(":")[0], j = JSON.parse(b), sys = j.systemInstruction.parts[0].text, user = j.contents[0].parts.find((p) => p.text)?.text || "";
     seen.push([model, Object.keys(j.generationConfig || {})]);
     const ok = (x) => setTimeout(() => send(200, { candidates: [{ content: { parts: [{ text: "thinking", thought: true }, { text: typeof x === "string" ? x : JSON.stringify(x) }] } }] }), 250);
     if (down) return send(429, { error: "quota" });
@@ -29,6 +30,7 @@ http.createServer((req, res) => {
     if (model === "gemini-3.6-flash" && process.env.SLOW) return void setTimeout(() => ok({ lines: [], meds: [], facts: [] }), 20000);
     if (model === "gemini-3.6-flash") return send(429, { error: "quota" });
     if (j.generationConfig?.responseFormat) return send(400, { error: "unknown field" });
+    if (isPhoto) return ok({ readable: true, patient_name: "R. Solanki", date: "2026-11-20", meds: [{ name: "Ecosprin 75", generic: "aspirin", strength: "75 mg", freq: "0-0-1", duration: "", clear: true }, { name: "Telma 14", generic: "", strength: "14 mg", freq: "OD", duration: "", clear: true }], results: [{ test: "Creatinine", value: "1.9", unit: "mg/dL", abnormal: true, clear: true }], conditions: [{ text: "CKD stage 3", clear: false }], allergies: [{ text: "Sulfa", clear: true }] });
     if (sys.startsWith("Translate")) return ok({ lines: JSON.parse(user).map((l, i) => (i === 0 ? "ज़्यादा पानी पिएं, आराम करें" : l.includes("5") ? "7 दिन बाद दिखाएं" : "खून आए तो तुरंत आएं")) });
     if (sys.startsWith("You audit")) return ok({ facts: user.includes("Dolo likh raha") ? [{ quote: "Ulti ek baar hui thi kal", fact: "Vomited once yesterday", section: "complaint", critical: false, in_note: "absent" }, { quote: "seene mein dard", fact: "Chest pain", section: "complaint", critical: true, in_note: "absent" }] : [] });
     return ok(DRAFTS.find(([k]) => user.includes(k))[1]);

@@ -86,27 +86,33 @@ async function groq(system: string, user: string, schema: object, ms: number, ca
 
 const parse = <T,>(s: string): T => JSON.parse(s.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, ""));
 
-export async function askJson<T>(system: string, user: string, schema: object): Promise<{ out: T; by: string }> {
+export async function askJson<T>(system: string, user: string, schema: object, jpeg?: string): Promise<{ out: T; by: string }> {
   const tries: Try<T>[] = [];
-  if (process.env.GEMINI_API_KEY) for (const m of models()) tries.push({ name: m, run: async (c) => parse<T>(await gemini(m, system, [{ text: user }], schema, 30_000, c)) });
-  if (process.env.GROQ_API_KEY) tries.splice(Math.min(1, tries.length), 0, { name: "groq", run: async (c) => parse<T>(await groq(system, user, schema, 20_000, c)) });
+  if (process.env.GEMINI_API_KEY) for (const m of models()) tries.push({ name: m, run: async (c) => parse<T>(await gemini(m, system, [...(jpeg ? [{ inlineData: { mimeType: "image/jpeg", data: jpeg } }] : []), { text: user }], schema, 30_000, c)) });
+  if (process.env.GROQ_API_KEY && !jpeg) tries.splice(Math.min(1, tries.length), 0, { name: "groq", run: async (c) => parse<T>(await groq(system, user, schema, 20_000, c)) });
   if (!tries.length) throw new AiError("no_key", "No key");
-  try { return await race(tries, 6000); } catch (e) { throw e instanceof AiError ? e : new AiError("failed", String(e)); }
+  try { return await race(tries, jpeg ? 10_000 : 6000); } catch (e) { throw e instanceof AiError ? e : new AiError("failed", String(e)); }
 }
 
-export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: string[]): Promise<{ text: string; by: string }> {
+export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: string[], lang = "unknown"): Promise<{ text: string; by: string; lang?: string }> {
   const { SARVAM_API_KEY: sk, GEMINI_API_KEY: gk } = process.env;
   if (!sk && !gk) throw new AiError("no_key", "No key");
-  let err: unknown;
+  let err: unknown, silent = false;
   if (sk) {
     for (const terms of keyterms.length ? [keyterms, []] : [[]]) {
       const f = new FormData();
       f.append("file", new Blob([wav], { type: "audio/wav" }), "clip.wav");
       f.append("model", "saaras:v4");
       f.append("mode", "codemix");
-      terms.forEach((k) => f.append("keyterms", k));
+      f.append("language_code", lang);
+      if (terms.length) f.append("keyterms", JSON.stringify(terms));
       const r = await post(process.env.SARVAM_BASE_URL || "https://api.sarvam.ai/speech-to-text", { "api-subscription-key": sk }, f, 20_000);
-      if (r.status === 200) return { text: String(JSON.parse(r.text).transcript || "").trim(), by: "sarvam" };
+      if (r.status === 200) {
+        const j = JSON.parse(r.text), text = String(j.transcript || "").trim();
+        console.log(`sarvam heard ${text.length} letters, language ${j.language_code || lang} (${j.language_probability ?? "set"})`);
+        if (text) return { text, by: "sarvam", lang: j.language_code || lang };
+        silent = true; break; // there was sound but no words: ask the second listener
+      }
       console.error("sarvam", r.status, r.text.slice(0, 300));
       err = new AiError(r.status === 429 ? "quota" : r.status === 408 ? "timeout" : "failed", `sarvam ${r.status}`);
       if (r.status !== 400) break;
@@ -119,6 +125,7 @@ export async function transcribe(wav: ArrayBuffer, prompt: string, keyterms: str
       return { text: /^\W*no speech\W*$/i.test(out.trim()) ? "" : out.trim(), by };
     } catch (e) { err = e; }
   }
+  if (silent) return { text: "", by: "sarvam" };
   throw err instanceof AiError ? err : new AiError("failed", String(err));
 }
 

@@ -71,5 +71,7 @@ export class Recorder {
   private join() { const a = new Float32Array(this.n); let o = 0; for (const b of this.buf) { a.set(b, o); o += b.length; } return a; }
   private emit(p: Float32Array) { if (p.length > RATE * 0.3 && hasSpeech(p)) this.onClip(p); }
   private flush() { const a = this.join(); this.buf = []; this.n = 0; this.quiet = 0; this.emit(a); }
+  /** Hand over what has been said so far without stopping. */
+  save() { this.flush(); }
   stop() { this.stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); }); this.ctx?.close(); this.lock?.release().catch(() => {}); this.flush(); }
 }

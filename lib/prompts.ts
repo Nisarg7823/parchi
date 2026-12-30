@@ -22,7 +22,7 @@ GROUNDING
 - If the doctor corrects themselves ("650, nahi 500 kar do"), write only the final version.
 
 LINES: short English notes in the doctor's shorthand, 2 to 9 words, never sentences. One finding per line.
-- complaint: what the patient came with, with duration ("Fever x 3 days"). Copy durations as said ("since Sankranti" stays as said).
+- complaint: what the patient came with, with duration ("Fever x 3 days"). Copy durations as said ("since Sankranti" stays as said, "since last night" is not "x 1 night").
 - history: past illness, relevant negatives, medicines already being taken or taken before this visit, family or social history. If it is about a relative, start with the relative ("Mother: hypertension"). If an illness merely began at the time of an event, do not merge the two.
 - allergy: only what was said about allergies. If the patient says they have none, write "No known drug allergy" with status denied. If allergies were not discussed, write nothing.
 - vital: one per line, "BP 150/90", "Temp 101 F", "SpO2 97%", "Wt 14 kg". Only numbers spoken.
@@ -40,7 +40,7 @@ MEDS: only medicines the DOCTOR decides on in this visit.
 - heard: the name as in the transcript. brand: the brand name with corrected spelling if a brand was said, else "". generic: the generic name if you are certain, else "". If the name is garbled and you are not certain, keep heard as it is and leave brand and generic "".
 - strength: only if spoken, with unit ("650 mg", "250 mg/5 ml"). "Dolo 650" means 650 mg. Do not fill in the usual strength.
 - form: tablet, capsule, syrup, inhaler, cream, drops, injection. Only if said or certain from the brand.
-- qty: amount at one time ("1 tablet", "5 ml", "2 puffs"). Only if said.
+- qty: amount at one time ("1 tablet", "5 ml", "2 puffs"). Only if a number was said for it ("ek goli", "એક ગોળી"). Otherwise "". Do not write "1 tablet" by default.
 - freq: exactly one of 1-0-0, 0-1-0, 0-0-1, 1-0-1, 1-1-1, 1-1-1-1 (or a similar pattern: morning-noon-night), OD, BD, TDS, QID, HS, SOS, STAT, WEEKLY, ALT (alternate days), Q4H, Q6H, Q8H, Q12H, or "" if not said. "Subah shaam" is 1-0-1. "Raat ko" is 0-0-1. "Din mein teen baar" is TDS. "Once a day" with no time is OD. For "every 6 hours if fever" use SOS and put "every 6 hours if fever" in note.
 - timing: only if said. "khaane ke baad" is after food. "khaali pet" is empty stomach.
 - duration: in English with digits ("5 days", "1 month"). Only if said. If one duration was clearly said for all medicines, use it for each.

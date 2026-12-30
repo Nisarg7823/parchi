@@ -3,6 +3,10 @@ const m = (o: Partial<Med>): Med => ({ ...blankMed(), form: "tablet", ...o });
 export const SAMPLE_LAST = (): Visit => ({
   ...blankVisit(), id: "sample-last", at: new Date(Date.now() - 31 * 864e5).toISOString(), approvedAt: new Date(Date.now() - 31 * 864e5).toISOString(),
   patient: { name: "Ramesh Solanki", age: "56", sex: "M", weight: "78 kg", phone: "", pregnant: false },
+  lines: [
+    { id: "s1", section: "vital", text: "BP 148/92", quote: "", status: "present", source: "typed" },
+    { id: "s2", section: "history", text: "HbA1c 7.4", quote: "", status: "present", source: "typed" },
+  ],
   meds: [
     m({ brand: "Glycomet", heard: "Glycomet", generic: "metformin", strength: "500 mg", qty: "1 tablet", freq: "1-0-1", timing: "after food", duration: "30 days" }),
     m({ brand: "Telma", heard: "Telma", generic: "telmisartan", strength: "40 mg", qty: "1 tablet", freq: "1-0-0", timing: "", duration: "30 days" }),

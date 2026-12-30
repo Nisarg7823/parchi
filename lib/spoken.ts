@@ -1,0 +1,6 @@
+/** Languages the doctor can choose. Guessing afresh on every short clip is what made Gujarati fail. */
+export const SPOKEN = {
+  unknown: ["Detect it for me", ""], "gu-IN": ["ગુજરાતી", "Gujarati"], "hi-IN": ["हिन्दी / Hinglish", "Hindi"], "en-IN": ["English", "English"], "mr-IN": ["मराठी", "Marathi"], "bn-IN": ["বাংলা", "Bengali"],
+  "ta-IN": ["தமிழ்", "Tamil"], "te-IN": ["తెలుగు", "Telugu"], "kn-IN": ["ಕನ್ನಡ", "Kannada"], "ml-IN": ["മലയാളം", "Malayalam"], "pa-IN": ["ਪੰਜਾਬੀ", "Punjabi"], "od-IN": ["ଓଡ଼ିଆ", "Odia"],
+} as const;
+export type Spoken = keyof typeof SPOKEN;

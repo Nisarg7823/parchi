@@ -8,7 +8,7 @@ export type Line = {
   text: string;
   quote: string; // the exact words this came from
   status: Status;
-  source: "heard" | "typed";
+  source: "heard" | "typed" | "paper";
   edited?: boolean;
   key?: string; // identity from the draft, survives edits
 };
@@ -49,6 +49,9 @@ export type Visit = {
   dropped: string[]; // keys of rows the doctor deleted
   approvedAt?: string;
   draftMs?: number;
+  readyAt?: string; // when the first draft appeared
+  ai?: string; // the slip as the AI wrote it, kept beside what the doctor approved
+  papers?: import("./papers").Paper[]; // read from photos, waiting for the doctor
 };
 
 export type Letterhead = { name: string; quals: string; reg: string; clinic: string; address: string; phone: string };

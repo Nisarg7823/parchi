@@ -33,7 +33,7 @@ export function mergeDraft(v: Visit, raw: Raw): Visit {
     if (old?.edited) continue; // kept below, with the doctor's wording
     lines.push({ id: old?.id || uid(), section, text, quote: S(r.quote), status: pick<Status>(S(r.status), ["present", "denied", "unsure"], "present"), source: "heard", key });
   }
-  const ownLines = v.lines.filter((l) => (l.source === "typed" || l.edited) && !lines.some((n) => n.key === l.key || (l.edited && n.section === l.section && n.quote === l.quote)));
+  const ownLines = v.lines.filter((l) => (l.source !== "heard" || l.edited) && !lines.some((n) => n.key === l.key || (l.edited && n.section === l.section && n.quote === l.quote)));
   const editedQuotes = new Set(ownLines.filter((l) => l.edited).map((l) => l.section + l.quote));
   const meds: Med[] = [];
   for (const r of raw.meds || []) {

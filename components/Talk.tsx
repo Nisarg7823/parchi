@@ -3,8 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { SAMPLES } from "@/lib/samples";
 import { locate } from "@/lib/text";
 import { needs } from "@/lib/unsaid";
+import { SPOKEN, type Spoken } from "@/lib/spoken";
 import { Mic } from "./Icons";
 export type Clip = { id: string; state: "wait" | "busy" | "failed"; secs: number };
+
+export function Speaks({ value, onChange, heard }: { value: Spoken; onChange: (l: Spoken) => void; heard?: string }) {
+  return <label className="speaks">Language spoken<select value={value} onChange={(e) => onChange(e.target.value as Spoken)}>{(Object.keys(SPOKEN) as Spoken[]).map((k) => <option key={k} value={k}>{SPOKEN[k][0]}</option>)}</select>{value === "unknown" && heard && heard in SPOKEN && heard !== "unknown" && <span className="soft">Hearing {SPOKEN[heard as Spoken][1]}</span>}</label>;
+}
 
 function useFile(onUpload: (f: File) => void) {
   const file = useRef<HTMLInputElement>(null);
@@ -12,19 +17,21 @@ function useFile(onUpload: (f: File) => void) {
 }
 
 /** First screen: one thing to do. */
-export function Start(p: { transcript: string; note: string; health: { write: boolean }; patient: React.ReactNode; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onUpload: (f: File) => void; onSample: (i: number) => void; onHand: () => void }) {
+export function Start(p: { speaks: React.ReactNode; photo: React.ReactNode; papers: React.ReactNode; transcript: string; note: string; health: { write: boolean }; patient: React.ReactNode; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onUpload: (f: File) => void; onSample: (i: number) => void; onHand: () => void }) {
   const f = useFile(p.onUpload);
   return (
     <main className="start">
       <h1>Record the visit. Check the slip. Print.</h1>
       {p.patient}
+      {p.papers}
       {!p.health.write && <p className="note">The AI isn't set up on this site yet. You can still fill the slip by hand.</p>}
       {p.note && <p className="note" role="alert">{p.note}</p>}
+      {p.speaks}
       <button className="rec" onClick={p.onStart}><Mic size={34} /><span>Record</span></button>
-      <p className="ask">Ask first: "Main likhne ke liye record kar raha hoon, theek hai?" This app doesn't keep the audio.</p>
+      <p className="ask">Ask first: "Main likhne ke liye record kar raha hoon, theek hai?" The audio is deleted once it's turned into words.</p>
       <div className="typed">
         <textarea aria-label="What was said" rows={p.transcript ? 7 : 2} placeholder="Or type or paste what was said, in any language" value={p.transcript} onChange={(e) => p.onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) p.onWrite(); }} />
-        <div className="typedacts">{p.transcript.trim() ? <button className="go" onClick={p.onWrite}>Write the slip</button> : <><button className="link" onClick={f.open}>Upload a recording</button><button className="link" onClick={p.onHand}>Fill the slip by hand</button></>}</div>
+        <div className="typedacts">{p.transcript.trim() ? <button className="go" onClick={p.onWrite}>Write the slip</button> : <><button className="link" onClick={f.open}>Upload a recording</button>{p.photo}<button className="link" onClick={p.onHand}>Fill the slip by hand</button></>}</div>
         {f.input}
       </div>
       {!p.transcript && <section className="samples"><h2>Try a sample visit</h2><div>{SAMPLES.map((s, i) => <button key={s.title} onClick={() => p.onSample(i)}><b>{s.title}</b><span>{s.tests}</span></button>)}</div></section>}
@@ -35,7 +42,7 @@ export function Start(p: { transcript: string; note: string; health: { write: bo
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 /** While recording: the words, and what hasn't been said yet. */
-export function Live(p: { transcript: string; paused: boolean; level: number; waiting: boolean; note: string; onStop: () => void; onPause: () => void }) {
+export function Live(p: { speaks: React.ReactNode; transcript: string; paused: boolean; level: number; waiting: boolean; note: string; onStop: () => void; onPause: () => void }) {
   const [secs, setSecs] = useState(0), [wave, setWave] = useState<number[]>(() => Array(56).fill(0)), box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (p.paused) return; const t = setInterval(() => setSecs((s) => s + 1), 1000); return () => clearInterval(t); }, [p.paused]);
   const lv = useRef(0); lv.current = p.level;
@@ -46,6 +53,7 @@ export function Live(p: { transcript: string; paused: boolean; level: number; wa
     <main className="live">
       <h1 className="sr">Recording</h1>
       <div className="livehead"><span className="clock" role="timer">{clock(secs)}</span><span className="wave" aria-hidden>{wave.map((l, i) => <i key={i} style={{ height: `${Math.min(100, 6 + Math.sqrt(l) * 210)}%` }} />)}</span></div>
+      {p.speaks}
       <div className="liveacts"><button className="rec on" onClick={p.onStop}><i aria-hidden />Stop and write</button><button className="plain" onClick={p.onPause}>{p.paused ? "Resume" : "Pause"}</button></div>
       {p.note && <p className="note" role="alert">{p.note}</p>}
       <div className="livebody">
@@ -57,7 +65,7 @@ export function Live(p: { transcript: string; paused: boolean; level: number; wa
 }
 
 /** Beside the slip: where every line came from. */
-export function Talk(p: { transcript: string; quote: string; busy: string; clips: Clip[]; note: string; draftMs?: number; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onRetry: () => void }) {
+export function Talk(p: { photo: React.ReactNode; transcript: string; quote: string; busy: string; clips: Clip[]; note: string; draftMs?: number; onText: (t: string) => void; onStart: () => void; onWrite: () => void; onRetry: () => void }) {
   const [edit, setEdit] = useState(false), mark = useRef<HTMLElement>(null);
   useEffect(() => { setEdit(false); }, [p.draftMs]);
   useEffect(() => { const m = mark.current, b = m?.parentElement; if (m && b) b.scrollTop = m.offsetTop - b.clientHeight / 2; }, [p.quote]);
@@ -71,9 +79,10 @@ export function Talk(p: { transcript: string; quote: string; busy: string; clips
         : <div className="words" tabIndex={0} aria-label="What was said">{at ? <>{p.transcript.slice(0, at.start)}<mark ref={mark}>{p.transcript.slice(at.start, at.end)}</mark>{p.transcript.slice(at.end)}</> : p.transcript}</div>}
       <div className="talkacts">
         {p.transcript.trim() && <button className="link" onClick={p.onWrite} disabled={!!p.busy}>Write again</button>}
+        {p.photo}
         {!edit && p.transcript && <button className="link" onClick={() => setEdit(true)}>Correct the words</button>}
       </div>
-      {!p.busy && p.transcript && <p className="help">Tap any line on the slip to see the words it came from.{p.draftMs ? ` Written in ${(p.draftMs / 1000).toFixed(1)} seconds.` : ""}</p>}
+      {!p.busy && p.transcript && <p className="help">Tap any line on the slip to see the words it came from.{p.draftMs ? p.draftMs < 1000 ? " Ready in under a second." : ` Ready in ${(p.draftMs / 1000).toFixed(1)} seconds.` : ""}</p>}
     </section>
   );
 }

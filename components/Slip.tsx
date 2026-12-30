@@ -55,6 +55,7 @@ export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate }:
         {advice.length > 0 && <ul lang={lang}>{advice.map((a, i) => <li key={i}>{a}</li>)}</ul>}
         <footer>Signature</footer>
       </article>
+      {v.ai && <details className="ai noprint"><summary>What the AI wrote first</summary><pre>{v.ai}</pre>{v.acked.length > 0 && <p>Warnings the doctor confirmed: {v.acked.length}</p>}</details>}
     </main>
   );
 }
