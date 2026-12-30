@@ -28,7 +28,7 @@ To run it on your own machine, copy `.env.example` to `.env.local`, fill in the 
 2. **Write.** A first draft is written while they are still talking, so the slip is there at Stop. The last words are then added. One AI call turns the words into short lines and medicines. Every item must carry the exact words it came from. Anything not said stays blank.
 3. **Check, in plain code** (`lib/checks.ts`). Is the quote in the transcript? Was that number spoken? Does the frequency match? Is that strength sold? Then allergies, repeated ingredients, child doses, pregnancy, kidney disease and a short list of dangerous pairs.
 4. **Look for gaps.** A second AI call lists facts in the conversation that aren't on the slip.
-5. **Approve.** Blocked until every red item is fixed or confirmed.
+5. **Approve.** One panel lists everything open: red "Stop" items first, then blanks, then amber "Check" items. Approve stays off until the list is empty (`CHECKS_BLOCK` in `lib/checks.ts` lets amber checks stop blocking). An allergy can be overridden only with a reason, which is kept in the saved visit and never printed. Changing a medicine clears the confirmations given for the old one.
 6. **Print.** Dose instructions in 8 languages come from fixed phrases, not from the AI. Sun and moon pictures show when to take each one.
 
 Audio that couldn't be sent is kept on the device and retried, then deleted. Visits, medicine sets and habits stay in the browser. Each visit keeps what the AI wrote beside what the doctor approved. There is no database.
