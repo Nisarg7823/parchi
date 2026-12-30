@@ -21,6 +21,7 @@ export async function POST(req: Request) {
     const row = (await asPerson(data.user.id, (run) => run<{ clinic_id: string; role: string; name: string }>("select clinic_id, role, name from public.staff where user_id = auth.uid() and active")))[0];
     if (!row) { await a.client.auth.signOut(); return fail(401, "wrong"); }
     await asServer((run) => run("select public.signed_in($1)", [who]));
+    await asPerson(data.user.id, (run) => run("select public.log_event('signed_in', null)")).catch(() => {}); // the trail never blocks a sign-in
     return a.apply(Response.json({ me: { id: data.user.id, clinic: row.clinic_id, role: row.role, name: row.name, mustChange: data.user.user_metadata?.must_change === true } }));
   } catch { return fail(503, "database"); }
 }

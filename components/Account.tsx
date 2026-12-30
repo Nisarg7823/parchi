@@ -198,6 +198,7 @@ function ClinicPanel({ me, sync, onClose }: { me: Me; sync: Sync; onClose: () =>
         <button className="go" disabled={busy}>Add person</button>
       </form>
       <p className="help">Removing someone stops their access on their next tap.</p>
+      <Activity />
       <Erase sync={sync} />
     </Modal>
   );
@@ -226,6 +227,27 @@ function Erase({ sync }: { sync: Sync }) {
         {names.length > 1 && <p className="err">The ticked visits are for different names. Tick one patient&apos;s visits at a time.</p>}
         <label>Type the patient&apos;s name to confirm<input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>
         <button className="solidred" disabled={!ready || busy} onClick={go}>Remove {chosen.length || ""} visit{chosen.length === 1 ? "" : "s"} for good</button>
+      </>}
+    </>
+  );
+}
+
+const SAY: Record<string, string> = { signed_in: "signed in", opened: "opened a visit", printed: "printed", shared: "shared on WhatsApp", copied: "copied", approved: "approved", approved_again: "approved again", consent_yes: "consent: yes", consent_no: "consent: no", consent_withdrawn: "consent withdrawn", erased: "erased data" };
+/** The whole clinic's trail, one day at a time, by person. */
+function Activity() {
+  const [data, setData] = useState<{ day: string; days: { day: string; n: number }[]; people: { name: string | null; action: string; n: number }[]; events: { at: string; name: string | null; action: string; patient: string | null }[] } | null>(null), [err, setErr] = useState("");
+  const load = useCallback(async (day = "") => { try { const r = await fetch(`/api/activity?day=${day}`, { cache: "no-store" }); if (r.ok) { setData(await r.json()); setErr(""); } else setErr("Couldn't load the activity."); } catch { setErr("No internet."); } }, []);
+  useEffect(() => { load(); }, [load]);
+  const byPerson = new Map<string, string[]>(); for (const p of data?.people || []) byPerson.set(p.name || "Unknown", [...(byPerson.get(p.name || "Unknown") || []), `${p.n} ${SAY[p.action] || p.action}`]);
+  return (
+    <>
+      <h3>Activity</h3>
+      {err && <p className="err" role="alert">{err}</p>}
+      {data && <>
+        <label>Day<select value={data.day} onChange={(e) => load(e.target.value)}>{[...new Set([data.day, ...data.days.map((d) => d.day)])].sort().reverse().map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
+        {[...byPerson].map(([n, a]) => <p key={n}><b>{n}</b>: {a.join(", ")}</p>)}
+        {!data.events.length && <p className="help">Nothing recorded on this day.</p>}
+        <ul className="visits staff">{data.events.map((e, i) => <li key={i}><span><b>{e.name || "Unknown"}</b> {SAY[e.action] || e.action}{e.patient ? <> · {e.patient}</> : null}</span><span className="soft">{new Date(e.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span></li>)}</ul>
       </>}
     </>
   );

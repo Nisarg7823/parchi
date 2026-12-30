@@ -15,7 +15,9 @@ export type Api = {
   one(id: string): Promise<Theirs | null>;
   have(ids: string[]): Promise<string[] | null>;
   consent(c: ConsentSend): Promise<"ok" | "offline" | "refused">;
+  event(action: EventName, visit: string): Promise<"ok" | "offline" | "refused">;
 };
+export type EventName = "opened" | "printed" | "shared" | "copied";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 export const makeApi = (f: Fetch): Api => ({
@@ -32,6 +34,9 @@ export const makeApi = (f: Fetch): Api => ({
   async one(id) { try { const r = await f(`/api/visits?id=${encodeURIComponent(id)}`, { cache: "no-store" }); if (!r.ok) return null; const j = await r.json(); return { rev: j.rev, visit: j.visit, updatedAt: j.updatedAt }; } catch { return null; } },
   async consent(c) {
     try { const r = await f("/api/consent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) }); return r.ok ? "ok" : r.status === 400 || r.status === 403 ? "refused" : "offline"; } catch { return "offline"; }
+  },
+  async event(action, visit) {
+    try { const r = await f("/api/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, visit }) }); return r.ok ? "ok" : r.status === 400 || r.status === 403 ? "refused" : "offline"; } catch { return "offline"; }
   },
   async have(ids) { try { const r = await f(`/api/visits?have=${ids.map(encodeURIComponent).join(",")}`, { cache: "no-store" }); return r.ok ? (await r.json()).have : null; } catch { return null; } },
 });
@@ -73,8 +78,8 @@ export class Sync {
     const on = () => this.flush(), hide = () => { if (document.visibilityState === "hidden") this.commit(); };
     addEventListener("online", on); document.addEventListener("visibilitychange", hide); addEventListener("pagehide", on);
     this.off = [() => removeEventListener("online", on), () => document.removeEventListener("visibilitychange", hide), () => removeEventListener("pagehide", on)];
-    this.beat = setInterval(() => { if (this.snap.pending || this.snap.offline) this.flush(); void this.flushConsents(); }, 30_000);
-    this.flush(); void this.flushConsents();
+    this.beat = setInterval(() => { if (this.snap.pending || this.snap.offline) this.flush(); void this.flushConsents(); void this.flushEvents(); }, 30_000);
+    this.flush(); void this.flushConsents(); void this.flushEvents();
   }
   stop() { this.off.forEach((f) => f()); clearInterval(this.beat); clearTimeout(this.timer); }
 
@@ -145,6 +150,17 @@ export class Sync {
     for (let i = 0; i < q.length; i++) { const r = await this.api.consent(q[i]); if (r === "offline") { await this.local.setMeta("consents", q.slice(i)); return false; } }
     if (q.length) await this.local.setMeta("consents", []);
     return true;
+  }
+
+  /** opened, printed, shared, copied. Offline, they wait here and are recorded when they are sent. */
+  async event(action: EventName, visit: string) {
+    const q = (await this.local.getMeta<{ action: EventName; visit: string }[]>("events")) || [];
+    await this.local.setMeta("events", [...q, { action, visit }].slice(-200)); await this.flushEvents();
+  }
+  async flushEvents() {
+    const q = (await this.local.getMeta<{ action: EventName; visit: string }[]>("events")) || [];
+    for (let i = 0; i < q.length; i++) { const r = await this.api.event(q[i].action, q[i].visit); if (r === "offline") { await this.local.setMeta("events", q.slice(i)); return; } }
+    if (q.length) await this.local.setMeta("events", []);
   }
 
   /** Visits from the whole clinic. Results are kept on this device too, so they open offline. */

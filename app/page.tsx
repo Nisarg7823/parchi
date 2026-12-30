@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gate, useSession } from "@/components/Account";
+import { VisitLog } from "@/components/VisitLog";
 import { parseAge } from "@/components/Fields";
 import { History, LetterheadForm } from "@/components/Drawer";
 import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
@@ -67,7 +68,7 @@ function Desk() {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [active, setActive] = useState("");
-  const [panel, setPanel] = useState<"" | "history" | "letterhead">("");
+  const [panel, setPanel] = useState<"" | "history" | "letterhead" | "log">("");
   const [rec, setRec] = useState<"off" | "on" | "paused">("off");
   const [level, setLevel] = useState(0);
   const [clips, setClips] = useState<Clip[]>([]);
@@ -416,11 +417,12 @@ function Desk() {
         </nav>
       </header>
       {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
-      {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
+      {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); sync?.event("opened", x.id); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
+      {panel === "log" && <VisitLog id={v.id} onClose={() => setPanel("")} />}
       {panel === "letterhead" && <LetterheadForm head={head} onClose={() => setPanel("")} onSave={(h) => { setHead(h); save("head", h); setPanel(""); }} />}
 
       {v.approvedAt ? (
-        <Slip v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
+        <Slip onEvent={sync ? (a) => sync.event(a, v.id) : undefined} onHistory={sync ? () => setPanel("log") : undefined} v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
       ) : stage === "start" ? (
         <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} consent={sync ? { state: v.consent?.answer ?? "unknown", minor: isMinor(v.patient.age), onYes: (by, g) => answer("yes", by, g), onNo: () => answer("no"), onReset: () => update((x) => ({ ...x, consent: undefined })) } : undefined} />
       ) : stage === "live" ? (

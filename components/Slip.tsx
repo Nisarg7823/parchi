@@ -6,7 +6,7 @@ import { SLOTS } from "./Icons";
 import { load, save } from "@/lib/store";
 import type { Letterhead, Section, Visit } from "@/lib/types";
 
-export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate }: { v: Visit; head: Letterhead; note: string; onEdit: () => void; onNext: () => void; onLetterhead: () => void; translate: (l: string[], lang: Lang) => Promise<string[]> }) {
+export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate, onEvent, onHistory }: { onEvent?: (a: "printed" | "shared" | "copied") => void; onHistory?: () => void; v: Visit; head: Letterhead; note: string; onEdit: () => void; onNext: () => void; onLetterhead: () => void; translate: (l: string[], lang: Lang) => Promise<string[]> }) {
   const [lang, setLang] = useState<Lang>(() => load<Lang>("lang", "hi")), [advice, setAdvice] = useState<string[]>([]), [state, setState] = useState(""), [copied, setCopied] = useState(false);
   const get = (s: Section) => v.lines.filter((l) => l.section === s).map(lineText);
   const base = [...get("advice"), ...get("followup")], key = base.join("\n");
@@ -24,11 +24,12 @@ export function Slip({ v, head, note, onEdit, onNext, onLetterhead, translate }:
     <main className="out">
       <h1 className="sr">Finished slip</h1>
       <div className="outbar noprint">
-        <button className="go" onClick={() => print()} disabled={state === "busy"}>Print</button>
-        <a className="plain" href={wa} target="_blank" rel="noreferrer">WhatsApp</a>
-        <button className="plain" onClick={() => navigator.clipboard.writeText(noteText(v)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? "Copied" : "Copy for EMR"}</button>
+        <button className="go" onClick={() => { onEvent?.("printed"); print(); }} disabled={state === "busy"}>Print</button>
+        <a className="plain" href={wa} target="_blank" rel="noreferrer" onClick={() => onEvent?.("shared")}>WhatsApp</a>
+        <button className="plain" onClick={() => navigator.clipboard.writeText(noteText(v)).then(() => { onEvent?.("copied"); setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? "Copied" : "Copy for EMR"}</button>
         <label>Patient reads <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>{(Object.keys(LANGS) as Lang[]).map((l) => <option key={l} value={l}>{LANGS[l].label}</option>)}</select></label>
         <button className="plain" onClick={onEdit}>Edit</button>
+        {onHistory && <button className="plain" onClick={onHistory}>History</button>}
         <button className="go next" onClick={onNext}>Next patient</button>
       </div>
       {note && <p className="note noprint">{note}</p>}
