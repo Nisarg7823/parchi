@@ -1,5 +1,5 @@
 import { bpOdd, LABEL, pulseOdd, readingOf, spo2Odd, tempOdd } from "./readings";
-import { drugsInText, GENERICS, ingredients, resolveDrug, suggestDrug } from "./formulary";
+import { drugsInText, endingTags, GENERICS, ingredients, isReviewed, resolveDrug, suggestDrug } from "./formulary";
 import { phoneOk } from "./fields";
 import { days, freqAgrees, freqCues, hasAllergyTalk, hasKin, hasNegator, locate, numbersIn, numsOf, timesPerDay } from "./text";
 import type { Med, Visit } from "./types";
@@ -10,6 +10,8 @@ export type Flag = {
   level: "stop" | "check"; // stop: must be fixed or confirmed before approval
   msg: string;
   fix?: { label: string; name: string };
+  pick?: { name: string }; // an unknown name: the doctor may say which ingredient it is, which saves it for this clinic
+  confirm?: { name: string; generic: string }; // acknowledging this flag also saves the name as confirmed for this clinic
   field?: string;
 };
 
@@ -19,8 +21,8 @@ export const genericOf = (m: Med) => {
   return h ? h.generic.id : m.generic.toLowerCase();
 };
 export const tagsOf = (m: Med) => {
-  const g = genericOf(m), t = new Set<string>(GENERICS.get(g)?.tags || []);
-  ingredients(g).forEach((i) => GENERICS.get(i)?.tags.forEach((x) => t.add(x)));
+  const g = genericOf(m), h = resolveDrug(m.brand) || resolveDrug(m.heard) || resolveDrug(m.generic), t = new Set<string>(GENERICS.get(g)?.tags || h?.generic.tags || []);
+  ingredients(g).forEach((i) => { GENERICS.get(i)?.tags.forEach((x) => t.add(x)); endingTags(i).forEach((x) => t.add(x)); }); // a name's ending can add a warning group, never remove one
   return t;
 };
 /** "18 months" is 1.5 years. */
@@ -127,7 +129,12 @@ export function runChecks(v: Visit, last?: Visit): Flag[] {
     if (heard && !m.nameEdited && !locate(m.quote, T)) push(m.id, "stop", "src:" + label, "I can't find this medicine in the conversation. Remove it unless you meant it.");
     if (!hit) {
       const s = suggestDrug(m.brand || m.heard || m.generic);
-      push(m.id, "stop", "unknown:" + label, s.length ? `"${label}" isn't in my medicine list. Did you mean ${s[0]}?` : `"${label}" isn't in my medicine list, so I can't check it. Confirm the spelling.`, s.length ? { fix: { label: `Use ${s[0]}`, name: s[0] } } : {});
+      push(m.id, "stop", "unknown:" + label, s.length ? `"${label}" isn't in my medicine list. Did you mean ${s[0]}?` : `"${label}" isn't in my medicine list, so I can't check it. Confirm the spelling.`, { pick: { name: label }, ...(s.length ? { fix: { label: `Use ${s[0]}`, name: s[0] } } : {}) });
+    } else if (hit.level === "listed" || hit.level === "confirmed") {
+      // A name from outside the reviewed list. Its ingredients' warning groups apply (see tagsOf); a stop for a missing strength is kept, because there is no list of its strengths to fall back on.
+      if (hit.level === "listed") push(m.id, "check", "listed:" + label, `I know this name, but nobody has reviewed it: ${label} is ${hit.generic.id}. Is that right?`, { confirm: { name: label, generic: hit.generic.id } });
+      if (ingredients(hit.generic.id).some((i) => !isReviewed(i))) push(m.id, "check", "norules:" + label, "I have no dose or allergy rules for this one.");
+      if (!m.strength && !isTopical(m) && !(G && G.strengths.length > 1)) push(m.id, "stop", "no-strength", "Strength wasn't said.", { field: "strength" }); // (the rule below already covers an ingredient with known strengths)
     } else if (heard && !m.nameEdited && m.generic && m.brand) {
       const claimed = resolveDrug(m.generic);
       if (claimed && claimed.generic.id !== g) push(m.id, "check", "map:" + label, `${label} is ${g} in my list.`);

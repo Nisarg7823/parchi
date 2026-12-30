@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { genericOf, isGap, openItems, tagsOf, type Flag } from "@/lib/checks";
-import { GENERICS, ingredients, resolveDrug, searchDrug, type Hit } from "@/lib/formulary";
+import { GENERICS, ingredientChoices, ingredients, resolveDrug, searchDrug, type Hit } from "@/lib/formulary";
 import { fromSlots, lineText, slots } from "@/lib/slip";
 import { QtyField, SpanField } from "./Fields";
 import { SLOTS, Warn } from "./Icons";
@@ -11,11 +11,16 @@ const NAMES: Record<Section, string> = { complaint: "Complaints", history: "Hist
 const EMPTY: Partial<Record<Section, string>> = { allergy: "Not discussed", diagnosis: "Not said" };
 const statusOf = (t: string): Line["status"] => (/^(no|not|nil|denies)\b/i.test(t) ? "denied" : /^\?/.test(t) ? "unsure" : "present");
 
-const ackLabel = (f: Flag) => (/:no-/.test(f.id) ? "Leave blank" : /:(src|num|odd|neg|pos|kin|range|unknown|map|freq|unit)/.test(f.id) ? "It's right" : "Keep it");
+const ackLabel = (f: Flag) => (/:no-/.test(f.id) ? "Leave blank" : /:(src|num|odd|neg|pos|kin|range|unknown|map|freq|unit|listed)/.test(f.id) ? "It's right" : "Keep it");
 const TAG = (f: Flag) => (f.level === "stop" ? "Stop" : isGap(f) ? "Fill" : "Check");
 /** Red flags always sit above amber ones. */
-function Flags({ flags, onAck, onFix }: { flags: Flag[]; onAck: (f: Flag) => void; onFix?: (f: Flag) => void }) {
-  return <>{openItems(flags, []).map((f) => <div key={f.id} data-flag={f.id} className={"flag " + f.level}><span><b className="tag">{TAG(f)}</b> {f.msg}</span><span className="acts">{f.fix && onFix && <button data-main onClick={(e) => { e.stopPropagation(); onFix(f); }}>{f.fix.label}</button>}<button data-main={!f.fix || undefined} onClick={(e) => { e.stopPropagation(); onAck(f); }}>{ackLabel(f)}</button></span></div>)}</>;
+/** An unknown medicine name: say which ingredient it is, and it is remembered for this clinic. */
+function Pick({ f, onPick }: { f: Flag; onPick: (f: Flag, ingredient: string) => void }) {
+  const [v, setV] = useState(""), ok = ingredientChoices().includes(v.trim().toLowerCase());
+  return <span className="pick"><label>Its ingredient<input list="ingredients" value={v} onChange={(e) => setV(e.target.value)} onClick={(e) => e.stopPropagation()} placeholder="start typing" autoComplete="off" /></label><button disabled={!ok} onClick={(e) => { e.stopPropagation(); onPick(f, v.trim().toLowerCase()); }}>Save it</button></span>;
+}
+function Flags({ flags, onAck, onFix, onPick }: { flags: Flag[]; onAck: (f: Flag) => void; onFix?: (f: Flag) => void; onPick?: (f: Flag, ingredient: string) => void }) {
+  return <>{openItems(flags, []).map((f) => <div key={f.id} data-flag={f.id} className={"flag " + f.level}><span><b className="tag">{TAG(f)}</b> {f.msg}</span><span className="acts">{f.pick && onPick && <Pick f={f} onPick={onPick} />}{f.fix && onFix && <button data-main onClick={(e) => { e.stopPropagation(); onFix(f); }}>{f.fix.label}</button>}<button data-main={!f.fix || undefined} onClick={(e) => { e.stopPropagation(); onAck(f); }}>{ackLabel(f)}</button></span></div>)}</>;
 }
 
 type LineProps = { v: Visit; only: Section[]; active: string; normals?: string[]; onActive: (id: string) => void; flagsFor: (id: string) => Flag[]; onChange: (id: string, l: Partial<Line>) => void; onAck: (f: Flag) => void; onAdd: (s: Section, t: string) => string; onDrop: (l: Line) => void };
@@ -64,7 +69,7 @@ const REASONS = ["Tolerated it since", "Allergy is doubtful", "Benefit outweighs
 const CLASS_WORD: Record<string, string> = { nsaid: "NSAIDs (painkillers like ibuprofen)", cephalosporin: "cephalosporins", quinolone: "quinolones", sulfa: "sulfa drugs", penicillin: "penicillin" };
 const cap = (x: string) => x.replace(/^\w/, (c) => c.toUpperCase());
 
-type MedProps = { m: Med; active: boolean; habit: Record<string, Habit>; child: boolean; flags: Flag[]; all: Flag[]; acked: string[]; reasons: Record<string, string>; allergyText: string; onActive: () => void; onChange: (m: Partial<Med>) => void; onAck: (f: Flag) => void; onUnack: (f: Flag) => void; onFix: (f: Flag) => void; onDrop: () => void; onSwap: () => void; onOverride: (f: Flag, reason: string) => void };
+type MedProps = { onPick?: (f: Flag, ingredient: string) => void; m: Med; active: boolean; habit: Record<string, Habit>; child: boolean; flags: Flag[]; all: Flag[]; acked: string[]; reasons: Record<string, string>; allergyText: string; onActive: () => void; onChange: (m: Partial<Med>) => void; onAck: (f: Flag) => void; onUnack: (f: Flag) => void; onFix: (f: Flag) => void; onDrop: () => void; onSwap: () => void; onOverride: (f: Flag, reason: string) => void };
 export function MedRow(p: MedProps) {
   const { m } = p, g = genericOf(m), G = GENERICS.get(g), hit = resolveDrug(m.brand) || resolveDrug(m.heard), [naming, setNaming] = useState(false), [why, setWhy] = useState(false);
   const set = (f: MedField, x: string) => p.onChange({ [f]: x, edited: [...new Set([...m.edited, f])] });
@@ -118,7 +123,7 @@ export function MedRow(p: MedProps) {
       {gaps.length > 0 && <p className="hint">You usually write {gaps.map((f) => h![f as keyof Habit]).join(", ")}. <button onClick={(e) => { e.stopPropagation(); p.onChange({ ...Object.fromEntries(gaps.map((f) => [f, h![f as keyof Habit]])), edited: [...new Set([...m.edited, ...gaps])] }); }}>Use it</button></p>}
       {m.conflict && <p className="hint">{m.conflict}</p>}
       {p.active && m.quote && <q>{m.quote}</q>}
-      <Flags flags={shown} onAck={p.onAck} onFix={p.onFix} />
+      <Flags flags={shown} onAck={p.onAck} onFix={p.onFix} onPick={p.onPick} />
     </article>
   );
 }

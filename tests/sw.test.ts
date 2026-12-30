@@ -44,6 +44,7 @@ describe("what it handles", () => {
     expect(w.route("GET", u("/_next/static/a.js", "https://other.example"), "no-cors", ORIGIN)).toBe("network");
     expect(w.route("POST", u("/"), "navigate", ORIGIN)).toBe("network");
   });
+  it("the medicine list is handled, and only that one file", () => { expect(w.route("GET", u("/medicines.json"), "no-cors", ORIGIN)).toBe("data"); expect(w.route("GET", u("/medicines.json.bak"), "no-cors", ORIGIN)).toBe("network"); });
   it("finds the scripts, styles and fonts a page names", () => { expect([...w.assetsIn(html)].sort()).toEqual(["/_next/static/chunks/main-abc.js", "/_next/static/chunks/page-def.js", "/_next/static/css/app.css"]); });
 });
 

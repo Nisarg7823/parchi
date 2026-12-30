@@ -9,12 +9,13 @@ import { PaperList, PhotoButton, Trends } from "@/components/Papers";
 import { Slip } from "@/components/Slip";
 import { Waiting } from "@/components/Waiting";
 import { setWorking } from "@/lib/busy";
+import { confirmName, loadConfirmed, loadMedicines } from "@/lib/medicines";
 import { consentOf, deskLines, flushDone, markDone, patientOf, type DeskRow } from "@/lib/desk";
 import { Live, Speaks, Start, Talk, type Clip } from "@/components/Talk";
 import { blocking, forgetAcks, genericOf, isGap, openItems, runChecks, tagsOf, type Flag } from "@/lib/checks";
 import { Approve, type Row } from "@/components/Approve";
 import { PatientBar, PatientFields } from "@/components/PatientBar";
-import { ingredients, resolveDrug } from "@/lib/formulary";
+import { ingredientChoices, ingredients, resolveDrug } from "@/lib/formulary";
 import { readPaper, sameName, shrink, type Paper } from "@/lib/papers";
 import { sameFile, trends } from "@/lib/trends";
 import { decodeFile, Recorder, wav } from "@/lib/recorder";
@@ -61,7 +62,8 @@ const NORMALS = ["Chest clear", "Abdomen soft", "Throat normal", "No pallor", "N
 
 function Desk() {
   const { sync, me } = useSession(); // null in the demo: visits stay in this browser, as before
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(false), [medsVer, setMedsVer] = useState(0);
+  useEffect(() => { loadMedicines().then(() => loadConfirmed(!!sync)).then(() => setMedsVer((n) => n + 1)); }, [sync]); // the bigger list loads in the background; until it does, unlisted names are stopped as before
   useEffect(() => { if (me?.role === "assistant") location.replace("/desk"); }, [me]); // the front desk has its own screen
   useEffect(() => { if (!sync) return; flushDone(); addEventListener("online", flushDone); return () => removeEventListener("online", flushDone); }, [sync]);
   const [remote, setRemote] = useState<Visit[]>([]);
@@ -147,7 +149,8 @@ function Desk() {
   }, [v.patient.name, v.patient.phone, sync]);
   useEffect(() => { const h = (e: BeforeUnloadEvent) => { if (rec !== "off" || busy) e.preventDefault(); }; addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h); }, [rec, busy]);
 
-  const flags = useMemo(() => runChecks(v, last), [v, last]);
+  const choices = useMemo(() => ingredientChoices().map((g) => <option key={g} value={g} />), [medsVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flags = useMemo(() => runChecks(v, last), [v, last, medsVer]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setWorking(rec !== "off" || !!busy || !empty || !!v.approvedAt); }); // a new version of the app waits while a visit is on screen
   const items = useMemo(() => openItems(flags, v.acked), [flags, v.acked]);
   const urgent = missed.items.filter((m) => m.critical).length;
@@ -310,7 +313,11 @@ function Desk() {
   const addLine = (section: Section, text: string, quote = "") => { const l: Line = { id: uid(), section, text, quote, status: /^(no|not|nil|denies)\b/i.test(text) ? "denied" : /^\?/.test(text) ? "unsure" : "present", source: "typed" }; update((x) => ({ ...x, lines: [...x.lines, l] })); return l.id; };
   const addMed = (name: string, quote = "") => { const h = resolveDrug(name); const m: Med = { ...blankMed(), heard: name, brand: h?.brand ? name.replace(/\b\w/g, (c) => c.toUpperCase()) : "", generic: h?.generic.id || name, strength: h?.fixed || "", quote }; update((x) => ({ ...x, meds: [...x.meds, m] })); setActive(m.id); };
   const addSet = (s: MedSet) => update((x) => ({ ...x, meds: [...x.meds, ...s.meds.filter((m) => !x.meds.some((y) => medKey(y) === medKey(m))).map((m) => ({ ...m, id: uid(), source: "typed" as const, quote: "" }))] }));
-  const ack = (f: Flag) => update((x) => ({ ...x, acked: x.acked.includes(f.id) ? x.acked : [...x.acked, f.id] }));
+  const ack = (f: Flag) => {
+    if (f.confirm) confirmName(f.confirm.name, f.confirm.generic, !!sync).then(() => setMedsVer((n) => n + 1)); // "Rantac is ranitidine" said once is kept for the whole clinic
+    update((x) => ({ ...x, acked: x.acked.includes(f.id) ? x.acked : [...x.acked, f.id] }));
+  };
+  const pickIngredient = (f: Flag, ingredient: string) => { if (f.pick) confirmName(f.pick.name, ingredient, !!sync).then(() => setMedsVer((n) => n + 1)); };
   const unack = (f: Flag) => update((x) => ({ ...x, acked: x.acked.filter((a) => a !== f.id), reasons: Object.fromEntries(Object.entries(x.reasons || {}).filter(([k]) => k !== f.id)) }));
   const override = (f: Flag, reason: string) => update((x) => ({ ...x, acked: [...x.acked, f.id], reasons: { ...(x.reasons || {}), [f.id]: reason } }));
   const sameGroup = (m: Med, cls: string) => tagsOf(m).has(cls) || ingredients(genericOf(m)).includes(cls);
@@ -432,6 +439,7 @@ function Desk() {
         </nav>
       </header>
       {sync && used >= 0.8 && <div className={"banner noprint " + (used >= 1 ? "limit" : "")} role="status">{used >= 1 ? WHY.daily_limit : "80% of today's AI limit is used."}</div>}
+      <datalist id="ingredients">{choices}</datalist>
       {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
       {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); sync?.event("opened", x.id); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
       {panel === "log" && <VisitLog id={v.id} onClose={() => setPanel("")} />}
@@ -470,7 +478,7 @@ function Desk() {
               {heardSets.map((s) => <p key={s.name} className="hint">You mentioned &quot;{s.name}&quot;. <button onClick={() => addSet(s)}>Add that set</button></p>)}
               {v.meds.map((m) => m.id === swapId
                 ? <SwapBox key={m.id} old={m} name={m.brand || m.heard || m.generic} group={(h) => { const al = flags.find((f) => f.target === m.id && f.level === "stop" && f.id.includes(":allergy:")); const c = al ? al.id.split(":allergy:")[1] : ""; return !!c && sameGroup({ ...blankMed(), generic: h.generic.id, brand: h.brand ? h.name : "" }, c); }} onPick={(n) => swapPick(m, n)} onLeave={() => swapLeave(m)} onBack={() => setSwapId("")} />
-                : <MedRow key={m.id} m={m} active={active === m.id} habit={habits} flags={forRow(m.id)} all={flags.filter((f) => f.target === m.id)} acked={v.acked} reasons={v.reasons || {}} allergyText={v.lines.filter((l) => l.section === "allergy" && l.status !== "denied").map(lineText).join(", ")} child={Number.parseFloat(p.age) < 12 || /month|day/i.test(p.age)} onActive={() => setActive(m.id)} onChange={(x) => setMed(m.id, x)} onAck={ack} onUnack={unack} onFix={fix}
+                : <MedRow key={m.id} m={m} active={active === m.id} habit={habits} flags={forRow(m.id)} all={flags.filter((f) => f.target === m.id)} acked={v.acked} reasons={v.reasons || {}} allergyText={v.lines.filter((l) => l.section === "allergy" && l.status !== "denied").map(lineText).join(", ")} child={Number.parseFloat(p.age) < 12 || /month|day/i.test(p.age)} onActive={() => setActive(m.id)} onChange={(x) => setMed(m.id, x)} onAck={ack} onUnack={unack} onFix={fix} onPick={pickIngredient}
                   onDrop={() => dropMed(m)} onSwap={() => setSwapId(m.id)} onOverride={override} />)}
               {left && <div className="leftout"><span>{left.med.brand || left.med.heard || left.med.generic} left out because of the allergy.</span><button type="button" className="link" onClick={() => bringBack(left.med, left.at)}>Bring {left.med.brand || left.med.heard || left.med.generic} back</button></div>}
               <AddMed onAdd={addMed} />

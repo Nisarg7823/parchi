@@ -12,6 +12,7 @@ function route(method, url, mode, origin) {
   if (method !== "GET" || url.origin !== origin) return "network";
   if (url.pathname.startsWith("/api/")) return "network"; // never saved, under any condition
   if (url.pathname.startsWith("/_next/static/")) return "static";
+  if (url.pathname === "/medicines.json") return "data"; // the bigger medicine list: kept so the checks work with no internet
   if (mode === "navigate" && PAGES.includes(url.pathname)) return "page";
   return "network";
 }
@@ -35,6 +36,7 @@ self.addEventListener("install", (e) => {
       const r = await fetch(a); if (!r.ok) continue; const css = await r.text();
       for (const m of css.matchAll(/url\(["']?([^"')]+)["']?\)/g)) assets.add(new URL(m[1], self.location.origin + a).pathname);
     }
+    try { const m = await fetch("/medicines.json"); if (m.ok) await cache.put("/medicines.json", m); } catch { /* the list is optional */ }
     await Promise.all([...assets].map(async (a) => { const r = await fetch(a); if (r.ok) await cache.put(a, r); }));
   })());
 });
@@ -51,6 +53,10 @@ self.addEventListener("fetch", (e) => {
     const cache = await caches.open(CACHE), hit = await cache.match(req);
     if (hit) return hit;
     const r = await fetch(req); if (r.ok) await cache.put(req, r.clone()); return r;
+  })());
+  else if (how === "data") e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try { const r = await fetch(req); if (r.ok) await cache.put("/medicines.json", r.clone()); return r; } catch { return (await cache.match("/medicines.json")) || new Response("", { status: 503 }); }
   })());
   else if (how === "page") e.respondWith((async () => {
     const cache = await caches.open(CACHE), path = new URL(req.url).pathname;

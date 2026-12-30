@@ -5,7 +5,7 @@ const build = (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 8) || String(Da
 const config: NextConfig = {
   env: { NEXT_PUBLIC_BUILD: build },
   // The database certificate has to travel with every server function that talks to the database.
-  outputFileTracingIncludes: { "/api/**": ["./supabase/ca.crt"] },
+  outputFileTracingIncludes: { "/api/**": ["./supabase/ca.crt"], "/api/medicines": ["./public/medicines.json"] },
   async headers() {
     return [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Content-Type", value: "text/javascript; charset=utf-8" }] }, {
       source: "/:path*",

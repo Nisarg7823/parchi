@@ -339,7 +339,9 @@ for (const l of G.trim().split("\n")) {
   const [id, tags, st, max, unit] = l.split("|");
   GENERICS.set(id, { id, tags: tags ? tags.split(",") : [], strengths: st ? st.split(",").map(Number) : [], max: max ? Number(max) : 0, unit: unit || "mg" });
 }
-export type Hit = { name: string; generic: Generic; brand: boolean; fixed: string };
+/** Where a name comes from. No level means the hand-written, reviewed list. "confirmed": a doctor in this clinic confirmed it once. "listed": an imported list that nobody has reviewed. */
+export type Level = "confirmed" | "listed";
+export type Hit = { name: string; generic: Generic; brand: boolean; fixed: string; level?: Level };
 const NAMES = new Map<string, Hit>();
 for (const g of GENERICS.values()) NAMES.set(g.id, { name: g.id, generic: g, brand: false, fixed: "" });
 const NOT_BRANDS = new Set(["pcm", "acetaminophen", "co amoxiclav", "amoxiclav", "amoxyclav", "amoxycillin", "thyroxine", "frusemide", "ors", "azithro", "cotrimoxazole", "co trimoxazole", "b complex", "vitamin d3", "vitamin d"]);
@@ -350,7 +352,48 @@ for (const l of B.trim().split("\n")) {
   if (!g) throw new Error("formulary: unknown generic " + gid);
   for (const n of names.split(",")) NAMES.set(n, { name: n, generic: g, brand: !NOT_BRANDS.has(n), fixed });
 }
-export const ALL_NAMES = [...NAMES.keys()];
+export const ALL_NAMES = [...NAMES.keys()]; // reviewed and confirmed names only. The text matching below uses this, never the imported list.
+
+// ---- imported and confirmed names ----
+const LISTED = new Map<string, Hit>();
+/** The warning group a name's ending adds. It can only add one, never take one away. */
+export const endingTags = (ing: string): string[] => [/cillin$/.test(ing) && "penicillin", /^(cef|ceph)/.test(ing) && "cephalosporin", /floxacin$/.test(ing) && "quinolone"].filter(Boolean) as string[];
+const sameParts = (a: string, b: string) => a.split(" + ").sort().join("|") === b.split(" + ").sort().join("|");
+/** The rules for these ingredients: a reviewed entry if there is one, otherwise a bare one with only the warning groups the ingredients carry. No strengths, and no highest dose is ever made up. */
+export function genericFor(comp: string): Generic {
+  const parts = comp.toLowerCase().split(/\s*\+\s*/).map((x) => x.trim()).filter(Boolean);
+  const id = parts.join(" + "), known = GENERICS.get(id) || [...GENERICS.values()].find((g) => g.id.includes("+") && parts.length > 1 && sameParts(g.id, id));
+  if (known) return known;
+  const tags = new Set<string>();
+  for (const i of parts) { GENERICS.get(i)?.tags.forEach((t) => tags.add(t)); endingTags(i).forEach((t) => tags.add(t)); }
+  return { id, tags: [...tags], strengths: [], max: 0, unit: "mg" };
+}
+/** An ingredient the reviewed list has rules for. */
+export const isReviewed = (ing: string) => GENERICS.has(ing);
+/** Install the imported names: { name: "ingredient + ingredient" }. They are found by resolveDrug (so they can be checked), and nowhere else. */
+let EXTRA: string[] = [];
+export function setListed(brands: Record<string, string>, extraIngredients: string[] = []) {
+  LISTED.clear(); EXTRA = extraIngredients;
+  const made = new Map<string, Generic>();
+  for (const [name, comp] of Object.entries(brands)) {
+    if (NAMES.has(name)) continue;
+    const g = made.get(comp) || genericFor(comp); made.set(comp, g);
+    LISTED.set(name, { name, generic: g, brand: true, fixed: "", level: "listed" });
+  }
+}
+export const listedCount = () => LISTED.size;
+/** The names a doctor in this clinic confirmed. They behave like reviewed names, using their ingredient's rules, and are found in text. */
+export function setConfirmed(items: { name: string; generic: string }[]) {
+  for (const it of items) {
+    const name = cleanName(it.name); if (!name || (NAMES.has(name) && !NAMES.get(name)!.level)) continue;
+    if (!NAMES.has(name)) ALL_NAMES.push(name);
+    NAMES.set(name, { name, generic: genericFor(it.generic), brand: true, fixed: "", level: "confirmed" });
+    LISTED.delete(name);
+  }
+  tails = null; bySound = null;
+}
+/** What a doctor may pick as the ingredient of a name we don't know: the reviewed ingredients, and the ones only the imported list has. */
+export const ingredientChoices = (): string[] => [...new Set([...GENERICS.keys()].filter((g) => !g.includes("+")).concat(EXTRA))].sort();
 const FORM_WORDS = /\b(tab|tabs|tablet|tablets|cap|caps|capsule|capsules|syp|syrup|susp|suspension|inj|injection|gel|cream|ointment|drops?|inhaler|spray|lotion|sachet|forte|sr|xr|er|cr|mr|plus|ds|od|duo|wala|wali|mg|mcg|ml|gm|g|iu)\b/g;
 
 export function cleanName(s: string) {
@@ -369,13 +412,14 @@ export function resolveDrug(raw: string): Hit | undefined {
   if (multi) return multi;
   const n = cleanName(raw);
   if (!n) return;
-  if (NAMES.has(n)) return NAMES.get(n);
+  const find = (k: string) => NAMES.get(k) ?? LISTED.get(k); // reviewed and confirmed first, then the imported list
+  if (find(n)) return find(n);
   // "dolo tablet for fever" -> dolo; but "telma x" must not silently become telma
   const bare = n.replace(/\d+/g, "").replace(/\s+/g, " ").trim(); // "dolo650"
-  if (NAMES.has(bare)) return NAMES.get(bare);
+  if (find(bare)) return find(bare);
   if (INDIC.test(raw)) return drugsInText(raw)[0]?.hit;
   const first = n.replace(/\s+(ka|ki|ke|for|at|to)\b.*$/, "");
-  return NAMES.get(first);
+  return find(first);
 }
 export function lev(a: string, b: string) {
   if (Math.abs(a.length - b.length) > 3) return 9;
@@ -397,7 +441,11 @@ export function suggestDrug(raw: string): string[] {
 export function searchDrug(q: string): Hit[] {
   const n = q.toLowerCase().trim();
   if (n.length < 2) return [];
-  return ALL_NAMES.filter((x) => x.includes(n)).sort((a, b) => Number(b.startsWith(n)) - Number(a.startsWith(n)) || a.length - b.length).slice(0, 7).map((x) => NAMES.get(x)!);
+  const rank = (a: string, b: string) => Number(b.startsWith(n)) - Number(a.startsWith(n)) || a.length - b.length;
+  const own = ALL_NAMES.filter((x) => x.includes(n)).sort(rank).slice(0, 7).map((x) => NAMES.get(x)!);
+  if (own.length >= 7 || n.length < 3) return own;
+  const more = [...LISTED.keys()].filter((x) => x.includes(n)).sort(rank).slice(0, 7 - own.length).map((x) => LISTED.get(x)!); // listed names fill what is left, marked as such
+  return [...own, ...more];
 }
 export const ingredients = (g: string) => g.toLowerCase().split(" + ").map((s) => s.trim()).filter(Boolean);
 
