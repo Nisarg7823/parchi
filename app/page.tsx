@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Gate } from "@/components/Account";
+import { Gate, useSession } from "@/components/Account";
 import { History, LetterheadForm } from "@/components/Drawer";
 import { Lines, MedRow, AddMed, SwapBox } from "@/components/Note";
 import { PaperList, PhotoButton, Trends } from "@/components/Papers";
@@ -45,7 +45,10 @@ const why = (e: unknown) => WHY[(e as Error).message] || WHY.failed;
 const NORMALS = ["Chest clear", "Abdomen soft", "Throat normal", "No pallor", "No pedal oedema", "Heart sounds normal"];
 
 function Desk() {
+  const { sync } = useSession(); // null in the demo: visits stay in this browser, as before
   const [ready, setReady] = useState(false);
+  const [remote, setRemote] = useState<Visit[]>([]);
+  const settingsOk = useRef(false);
   const [v, setV] = useState<Visit>(blankVisit);
   const [last, setLast] = useState<Visit | undefined>();
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -81,12 +84,39 @@ function Desk() {
   useEffect(() => {
     const cur = load<Visit | null>("current", null);
     if (cur && !cur.approvedAt) { vr.current = cur; setV(cur); } // a finished slip is in Past visits; a new session starts blank
-    setLast(load("last", undefined) ?? undefined); setVisits(load("visits", [])); setHead(load("head", BLANK_HEAD)); setHabits(load("habits", {})); setSets(load("sets", [])); setNormals(load("normals", NORMALS)); setSpoken(load<Spoken>("spoken", "unknown"));
+    setLast(load("last", undefined) ?? undefined); if (sync) sync.local.recent().then(setVisits); else setVisits(load("visits", [])); setHead(load("head", BLANK_HEAD)); setHabits(load("habits", {})); setSets(load("sets", [])); setNormals(load("normals", NORMALS)); setSpoken(load<Spoken>("spoken", "unknown"));
     setReady(true);
     fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => {});
-  }, []);
+  }, [sync]);
   useEffect(() => { if (ready) save("current", v); }, [v, ready]);
   useEffect(() => { if (ready) save("last", last ?? null); }, [last, ready]);
+  // ---- clinic mode: drafts go to the server 5 seconds after the last change ----
+  useEffect(() => { if (ready && sync) sync.touch(v); }, [v, ready, sync]);
+  useEffect(() => sync?.onReplaced((x) => { if (x.id === vr.current.id) fresh(x); setVisits((all) => [x, ...all.filter((y) => y.id !== x.id)]); }), [sync]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- clinic mode: letterhead, habits and sets follow the doctor to any device. The server copy is read first, so a blank device never overwrites it. ----
+  useEffect(() => {
+    if (!ready || !sync) return; let live = true;
+    fetch("/api/settings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!live || !j) return;
+      if (j.data) { const d = j.data; if (d.head) { setHead(d.head); save("head", d.head); } if (d.habits) { setHabits(d.habits); save("habits", d.habits); } if (d.sets) { setSets(d.sets); save("sets", d.sets); } if (d.normals) { setNormals(d.normals); save("normals", d.normals); } }
+      settingsOk.current = true;
+      if (!j.data) fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: { head, habits, sets, normals } }) }).catch(() => {});
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [ready, sync]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!sync || !settingsOk.current) return;
+    const t = setTimeout(() => { fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: { head, habits, sets, normals } }) }).catch(() => {}); }, 2000);
+    return () => clearTimeout(t);
+  }, [head, habits, sets, normals, sync]);
+  // ---- clinic mode: a returning patient is looked up in the whole clinic, by name or phone ----
+  useEffect(() => {
+    const n = v.patient.name.trim(), ph = v.patient.phone.replace(/\D/g, "");
+    const q = n.length >= 3 ? n : ph.length === 10 ? ph : "";
+    if (!sync || !q) { setRemote([]); return; }
+    let live = true; const t = setTimeout(() => { sync.search(q).then((r) => { if (live && r) setRemote(r.visits.map((x) => x.visit).filter((x) => x.approvedAt)); }); }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [v.patient.name, v.patient.phone, sync]);
   useEffect(() => { const h = (e: BeforeUnloadEvent) => { if (rec !== "off" || busy) e.preventDefault(); }; addEventListener("beforeunload", h); return () => removeEventListener("beforeunload", h); }, [rec, busy]);
 
   const flags = useMemo(() => runChecks(v, last), [v, last]);
@@ -255,14 +285,15 @@ function Desk() {
   const dropMissed = (m: Missed) => { update((x) => ({ ...x, dropped: [...x.dropped, "missed:" + m.fact.toLowerCase()] })); setMissed((s) => ({ ...s, items: s.items.filter((x) => x.id !== m.id) })); };
 
   const approve = () => {
-    const done = { ...vr.current, approvedAt: new Date().toISOString() };
+    const done = { ...vr.current, approvedAt: new Date().toISOString(), editing: undefined };
     update(() => done); forgetVisit(done.id);
     const all = [done, ...visits.filter((x) => x.id !== done.id)].slice(0, 300), h = learn(habits, done);
     const mine = done.lines.filter((l) => l.section === "exam" && l.source === "typed").map((l) => l.text), known = new Set(mine.map((x) => x.toLowerCase()));
     const ns = [...mine, ...normals.filter((x) => !known.has(x.toLowerCase()))].slice(0, 8);
     setNormals(ns); save("normals", ns);
     setVisits(all); setHabits(h); save("habits", h);
-    if (!save("visits", all)) setNote("This browser's storage is full, so this visit wasn't saved. Print it now.");
+    if (sync) sync.save(done).catch(() => setNote("This device couldn't keep the slip for sending. Print it now."));
+    else if (!save("visits", all)) setNote("This browser's storage is full, so this visit wasn't saved. Print it now.");
     scrollTo({ top: 0 });
   };
   const fresh = (x: Visit = blankVisit(), l?: Visit) => { run.current++; pcm.current.clear(); setClips([]); setMissed({ state: "idle", items: [] }); setNote(""); setBusy(""); setActive(""); setByHand(false); setPaperNote(""); setSwapId(""); setLeft(null); setTab("slip"); update(() => x); lr.current = l; setLast(l); scrollTo({ top: 0 }); };
@@ -282,7 +313,12 @@ function Desk() {
   };
 
   const p = v.patient, setP = (x: Partial<Visit["patient"]>) => update((y) => ({ ...y, patient: { ...y.patient, ...x } }));
-  const seen = useMemo(() => (p.name.trim().length < 3 || last ? [] : visits.filter((x) => x.id !== v.id && x.patient.name.toLowerCase().startsWith(p.name.trim().toLowerCase())).slice(0, 3)), [p.name, visits, last, v.id]);
+  const pool = useMemo(() => { const ids = new Set(visits.map((x) => x.id)); return [...visits, ...remote.filter((x) => !ids.has(x.id))]; }, [visits, remote]);
+  const seen = useMemo(() => {
+    const nm = p.name.trim().toLowerCase(), ph = p.phone.replace(/\D/g, "");
+    if (last || (nm.length < 3 && ph.length !== 10)) return [];
+    return pool.filter((x) => x.id !== v.id && ((nm.length >= 3 && x.patient.name.toLowerCase().startsWith(nm)) || (ph.length === 10 && x.patient.phone.replace(/\D/g, "") === ph))).slice(0, 3);
+  }, [p.name, p.phone, pool, last, v.id]);
   const forRow = (id: string) => flags.filter((f) => f.target === id && !v.acked.includes(f.id));
   const working = !!busy || rec !== "off", empty = !v.meds.length && v.lines.every((l) => l.id === "known-allergy");
   const heardSets = spokenSets(sets, v.transcript).filter((s) => s.meds.some((m) => !v.meds.some((y) => medKey(y) === medKey(m))));
@@ -349,11 +385,11 @@ function Desk() {
         </nav>
       </header>
       {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
-      {panel === "history" && <History visits={visits} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
+      {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
       {panel === "letterhead" && <LetterheadForm head={head} onClose={() => setPanel("")} onSave={(h) => { setHead(h); save("head", h); setPanel(""); }} />}
 
       {v.approvedAt ? (
-        <Slip v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
+        <Slip v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
       ) : stage === "start" ? (
         <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} />
       ) : stage === "live" ? (
@@ -367,7 +403,7 @@ function Desk() {
           </div>
           <div className="cols">
           <section className={"sheet" + (busy ? " writing" : "")} id="panel-slip" role="tabpanel" aria-labelledby="tab-slip" aria-label="Slip" aria-busy={!!busy}>
-            {last && <Trends rows={trends(v, [last, ...visits.filter((x) => x.id !== last.id && sameFile(x, last))])} />}
+            {last && <Trends rows={trends(v, [last, ...pool.filter((x) => x.id !== last.id && sameFile(x, last))])} />}
             {busy && empty ? <div className="skeleton" aria-hidden>{[62, 44, 78, 0, 90, 70, 84].map((w, i) => <i key={i} style={{ width: `${w}%` }} />)}</div> : <>
             <div className="notes">
               <Lines v={v} active={active} onActive={setActive} flagsFor={forRow} onChange={setLine} onAck={ack} onAdd={addLine} onDrop={dropLine} only={["diagnosis"]} />

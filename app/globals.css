@@ -362,3 +362,8 @@ mark,q{background:var(--hi)}
 .onetime code{font:600 20px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.04em;user-select:all}
 .visits.staff li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.visits.staff li.gone{opacity:.55}
 @media (max-width:900px){.acct{padding:2px 12px}}
+.acct .sync{font-weight:600;margin-left:12px}.acct .sync.ok{color:var(--green)}.acct .sync.warn{color:var(--amber)}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 32px;background:var(--greenbg);border-bottom:1px solid var(--line);font-weight:600}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.side{border:1px solid var(--line);border-radius:var(--r);padding:12px}.side h3{font-size:16px}.side ul{margin-top:6px;padding-left:18px;list-style:disc}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+@media (max-width:700px){.sides{grid-template-columns:1fr}.banner{padding:8px 12px}}

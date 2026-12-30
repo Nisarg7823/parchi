@@ -1,9 +1,16 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Modal } from "@/components/Drawer";
+import { Local, wipeDevice } from "@/lib/local";
+import { setScope, legacy } from "@/lib/store";
+import { canKeepMine, label, Sync } from "@/lib/sync";
+import type { Visit } from "@/lib/types";
 
 export type Me = { id: string; clinic: string; role: "owner" | "doctor" | "assistant"; name: string; mustChange: boolean };
 type State = { s: "loading" } | { s: "demo" } | { s: "unset" } | { s: "out" } | { s: "offline" } | { s: "in"; me: Me; offline?: boolean };
+/** What the page needs to know: which mode, who, and (in clinic mode) the engine that saves visits. Demo mode has no engine. */
+export const SessionCtx = createContext<{ me: Me | null; sync: Sync | null }>({ me: null, sync: null });
+export const useSession = () => useContext(SessionCtx);
 const WHO = "parchi.who"; // who signed in last, and when. No token: this only lets the page open offline for a day.
 const DAY = 24 * 3600_000;
 
@@ -36,7 +43,50 @@ export function Gate({ children }: { children: React.ReactNode }) {
   if (st.s === "offline") return <Card title="No internet"><p>Connect to the internet to sign in. Once you have signed in, Parchi opens without internet for a day.</p><button className="go" onClick={() => { setSt({ s: "loading" }); ask(); }}>Try again</button></Card>;
   if (st.s === "out") return <SignIn onDone={ask} />;
   if (st.me.mustChange) return <NewPassword onDone={ask} />;
-  return <><Strip me={st.me} offline={st.offline} onOut={() => { localStorage.removeItem(WHO); setSt({ s: "out" }); }} />{children}</>;
+  return <Signed me={st.me} offline={st.offline} onOut={() => setSt({ s: "out" })}>{children}</Signed>;
+}
+
+/** Signed in: this person's own storage, the engine that saves their visits, the status in the header, and the questions only they can answer. */
+function Signed({ me, offline, onOut, children }: { me: Me; offline?: boolean; onOut: () => void; children: React.ReactNode }) {
+  useMemo(() => setScope(me.id), [me.id]); // before the page reads anything
+  const sync = useMemo(() => new Sync(Local.forPerson(me.id)), [me.id]);
+  useEffect(() => { sync.start(); return () => sync.stop(); }, [sync]);
+  const ctx = useMemo(() => ({ me, sync }), [me, sync]);
+  return <SessionCtx.Provider value={ctx}><Strip me={me} offline={offline} sync={sync} onOut={onOut} /><Migrate sync={sync} /><Conflicts sync={sync} />{children}</SessionCtx.Provider>;
+}
+
+function Migrate({ sync }: { sync: Sync }) {
+  const [old, setOld] = useState<Visit[]>([]), [state, setState] = useState<"ask" | "moving" | "stuck" | "">(""), [n, setN] = useState(0), [skipped, setSkipped] = useState(false);
+  useEffect(() => { const l = legacy.visits(); if (l.length) { setOld(l); setState("ask"); } }, []);
+  if (!state || skipped) return null;
+  const go = async () => {
+    setState("moving"); const r = await sync.migrate(old, setN);
+    if (r.missing === 0) { legacy.adopt(); legacy.clear(); setState(""); } else setState("stuck"); // the old copy stays until the server has every one
+  };
+  return (
+    <div className="banner noprint" role="status">
+      {state === "ask" && <><span>{old.length} visit{old.length > 1 ? "s are" : " is"} saved in this browser. Move {old.length > 1 ? "them" : "it"} to your clinic?</span><button className="go" onClick={go}>Move</button><button className="link" onClick={() => setSkipped(true)}>Not now</button></>}
+      {state === "moving" && <span>Moving… {n} of {old.length}</span>}
+      {state === "stuck" && <><span>Stopped after {n} of {old.length}. Nothing was lost; the old copy is still here.</span><button className="go" onClick={go}>Try again</button><button className="link" onClick={() => setSkipped(true)}>Later</button></>}
+    </div>
+  );
+}
+
+const when = (t?: string | number) => (t ? new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+const meds = (v: Visit) => v.meds.filter((m) => m.action !== "stop").map((m) => [m.brand || m.generic || m.heard, m.strength, m.freq, m.duration && m.duration + "d"].filter(Boolean).join(" "));
+function Conflicts({ sync }: { sync: Sync }) {
+  const snap = useSyncExternalStore(sync.subscribe, sync.snapshot, sync.snapshot), e = snap.conflicts[0];
+  if (!e?.conflict) return null;
+  const mine = e.visit, theirs = e.conflict.visit, can = canKeepMine(e);
+  const side = (title: string, v: Visit, at: string) => <section className="side"><h3>{title}</h3><p className="soft">{at}{v.approvedAt ? " · approved" : " · not approved yet"}</p><p><b>{v.patient.name || "No name"}</b> {v.patient.age} {v.patient.sex}</p><ul>{meds(v).map((m, i) => <li key={i}>{m}</li>)}{!meds(v).length && <li className="soft">No medicines</li>}</ul></section>;
+  return (
+    <Modal title="This visit was changed somewhere else" locked onClose={() => {}}>
+      <p className="help">The slip for {mine.patient.name || "this patient"} was changed on another device, and also here. Choose which to keep. Parchi never mixes the two.</p>
+      <div className="sides">{side("Mine, on this device", mine, when(e.queuedAt))}{side("The other one", theirs, when(e.conflict.updatedAt))}</div>
+      {!can && <p className="help">The other one was approved, so a draft can&apos;t replace it. To change it, open it and press Edit.</p>}
+      <div className="actions"><button className="btn" disabled={!can} onClick={() => sync.resolve(e.id, "mine")}>Keep mine</button><button className="go" onClick={() => sync.resolve(e.id, "theirs")}>Use the other one</button></div>
+    </Modal>
+  );
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
@@ -87,13 +137,18 @@ function NewPassword({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Strip({ me, offline, onOut }: { me: Me; offline?: boolean; onOut: () => void }) {
-  const [panel, setPanel] = useState(false), [busy, setBusy] = useState(false);
-  const out = async () => { setBusy(true); await post("/api/auth/sign-out"); setBusy(false); onOut(); };
+function Strip({ me, offline, sync, onOut }: { me: Me; offline?: boolean; sync: Sync; onOut: () => void }) {
+  const [panel, setPanel] = useState(false), [busy, setBusy] = useState(false), [ask, setAsk] = useState(0);
+  const snap = useSyncExternalStore(sync.subscribe, sync.snapshot, sync.snapshot), status = label(snap);
+  const finish = async () => { setBusy(true); await post("/api/auth/sign-out"); await sync.stop(); await wipeDevice(); setBusy(false); onOut(); }; // everything Parchi kept on this device goes
+  const out = async () => { await sync.commit(); const n = (await sync.local.outbox()).length; if (n) setAsk(n); else finish(); };
+  const sendNow = async () => { setBusy(true); await sync.flush(); const n = (await sync.local.outbox()).length; setBusy(false); if (n) setAsk(n); else finish(); };
   return (
     <div className="acct noprint">
       <span>{me.name}{me.role === "assistant" ? " (assistant)" : ""}{offline ? " · no internet" : ""}</span>
+      <span className={"sync" + (status === "Saved" ? " ok" : status ? " warn" : "")} role="status" aria-live="polite">{status}</span>
       <span className="grow" />
+      {ask > 0 && <Modal title="Some slips haven't been sent" onClose={() => setAsk(0)}><p>{ask} slip{ask > 1 ? "s haven't" : " hasn't"} reached the server yet. Signing out now would delete {ask > 1 ? "them" : "it"} from this device.</p><div className="actions"><button className="go" disabled={busy} onClick={sendNow}>Send now</button><button className="solidred" disabled={busy} onClick={finish}>Sign out and lose {ask > 1 ? "them" : "it"}</button><button className="link" onClick={() => setAsk(0)}>Cancel</button></div></Modal>}
       {me.role === "owner" && <button onClick={() => setPanel(true)}>Clinic</button>}
       <button onClick={out} disabled={busy}>Sign out</button>
       {panel && <ClinicPanel me={me} onClose={() => setPanel(false)} />}

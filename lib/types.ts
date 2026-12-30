@@ -53,6 +53,7 @@ export type Visit = {
   ai?: string; // the slip as the AI wrote it, kept beside what the doctor approved
   reasons?: Record<string, string>; // why a flag was overridden, by flag id; stays in the saved visit only
   papers?: import("./papers").Paper[]; // read from photos, waiting for the doctor
+  editing?: boolean; // an approved slip being changed on this device; never sent as a draft, because the server keeps the approved one until it is approved again
 };
 
 export type Letterhead = { name: string; quals: string; reg: string; clinic: string; address: string; phone: string };
@@ -61,5 +62,6 @@ export type MedSet = { name: string; meds: Med[] };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const blankPatient = (): Patient => ({ name: "", age: "", sex: "", weight: "", phone: "", pregnant: false });
-export const blankVisit = (): Visit => ({ id: uid(), at: new Date().toISOString(), patient: blankPatient(), transcript: "", lines: [], meds: [], acked: [], dropped: [] });
+export const visitId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : uid() + uid()); // old short ids stay valid
+export const blankVisit = (): Visit => ({ id: visitId(), at: new Date().toISOString(), patient: blankPatient(), transcript: "", lines: [], meds: [], acked: [], dropped: [] });
 export const blankMed = (): Med => ({ id: uid(), heard: "", brand: "", generic: "", strength: "", form: "", qty: "", freq: "", timing: "", duration: "", note: "", action: "start", quote: "", source: "typed", edited: [] });

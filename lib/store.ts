@@ -2,7 +2,16 @@ import { genericOf } from "./checks";
 import { locate } from "./text";
 import { SECTIONS, uid, type Habit, type Letterhead, type Line, type Med, type MedField, type MedSet, type Missed, type Section, type Status, type Visit } from "./types";
 
-const P = "parchi:";
+let P = "parchi:";
+/** Signed-in people each get their own keys on a shared computer. Demo mode never calls this. */
+export const setScope = (userId: string) => { P = `parchi:${userId}:`; };
+/** What this browser kept before anyone signed in (the demo). Offered to the first person who does. */
+const OLD = ["head", "habits", "sets", "normals", "spoken", "lang"];
+export const legacy = {
+  visits: (): Visit[] => { try { const v = JSON.parse(localStorage.getItem("parchi:visits") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } },
+  adopt: () => { for (const k of OLD) { const raw = localStorage.getItem("parchi:" + k); if (raw !== null && localStorage.getItem(P + k) === null) localStorage.setItem(P + k, raw); } },
+  clear: () => { for (const k of ["visits", "current", "last", ...OLD]) localStorage.removeItem("parchi:" + k); },
+};
 export function load<T>(k: string, d: T): T { try { const s = localStorage.getItem(P + k); return s ? (JSON.parse(s) as T) : d; } catch { return d; } }
 export function save(k: string, v: unknown): boolean { try { localStorage.setItem(P + k, JSON.stringify(v)); return true; } catch { return false; } }
 export const wipe = () => { try { Object.keys(localStorage).filter((k) => k.startsWith(P)).forEach((k) => localStorage.removeItem(k)); } catch {} };
