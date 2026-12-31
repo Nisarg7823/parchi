@@ -27,6 +27,15 @@ test("sign up makes a private clinic, with small limits, and can sign in again",
   expect((await other.request.post("/api/auth/password", { data: { password: "my new long password" } })).status()).toBe(200);
   await ctx.close(); await other.close();
 });
+test("Back from the sign-up form goes to the login screen", async ({ page }) => {
+  await page.goto("about:blank"); await page.goto("/"); const open = page.getByRole("button", { name: "Create your own clinic" });
+  await open.click(); await expect(page.getByLabel("Clinic's name")).toBeVisible();
+  await page.goBack(); await expect(open).toBeVisible();
+  await page.goForward(); await expect(page.getByLabel("Clinic's name")).toBeVisible();
+  await page.goBack(); await expect(open).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+});
 test("sign-up is closed on a copy without the setting", async ({ request }) => {
   expect(await (await request.get(DEMO + "/api/auth/sign-up")).json()).toEqual({ open: false });
   expect((await request.post(DEMO + "/api/auth/sign-up", { data: { clinic: "X", name: "Y", email: "a@b.test", password: "another long one" } })).status()).toBe(404);

@@ -112,7 +112,8 @@ function SignIn({ onDone }: { onDone: () => void }) {
     if (r.ok) return onDone();
     setErr(r.status === 429 ? "Too many tries. Wait 15 minutes, then try again." : r.status === 0 ? "No internet. Connect and try again." : r.status === 401 ? "The email or password isn't right." : "Parchi can't reach its server. Try again in a minute.");
   };
-  if (joining) return <SignUp onDone={onDone} onBack={() => setJoining(false)} />;
+  useEffect(() => { const h = () => setJoining(here()?.panel === "join"); addEventListener("popstate", h); return () => removeEventListener("popstate", h); }, []);
+  if (joining) return <SignUp onDone={onDone} onBack={() => { setJoining(false); closePanel(); }} />;
   return (
     <Card title="Sign in">
       {quick.length > 0 && <section className="quick" aria-label="Try the demo clinic">
@@ -127,7 +128,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <button className="go" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       <p className="help">Joining a clinic that already uses Parchi? Its owner gives you your first password.{canJoin ? "" : " There is no sign-up here."}</p>
-      {canJoin && <div className="quick join"><p><b>New to Parchi?</b></p><button className="plain" disabled={busy} onClick={() => setJoining(true)}>Create your own clinic</button></div>}
+      {canJoin && <div className="quick join"><p><b>New to Parchi?</b></p><button className="plain" disabled={busy} onClick={() => { openPanel("join"); setJoining(true); }}>Create your own clinic</button></div>}
     </Card>
   );
 }
