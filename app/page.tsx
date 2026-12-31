@@ -386,7 +386,7 @@ function Desk() {
     else { const b = blankVisit(); fresh(b); swap({ screen: "start", visit: b.id }); setPanel(""); } // the start this visit began from is a clean start now, not half of the same patient
   };
   const placeN = useRef(0), arriveNow = useRef(arrive); arriveNow.current = arrive;
-  useEffect(() => { const h = (e: PopStateEvent) => arriveNow.current(e.state?.parchi); addEventListener("popstate", h); return () => removeEventListener("popstate", h); }, []);
+  useEffect(() => { const h = (e: PopStateEvent) => arriveNow.current(e.state?.parchi); addEventListener("popstate", h); history.scrollRestoration = "manual"; return () => { removeEventListener("popstate", h); history.scrollRestoration = "auto"; }; }, []); // each screen opens at its top; the browser would put back the old scroll and hide "Not finished"
   useEffect(() => { if (!held) return; const t = setTimeout(() => setHeld(false), 5000); return () => clearTimeout(t); }, [held]);
   useEffect(() => {
     const h = (e: Event) => { const ids = (e as CustomEvent<string[]>).detail; ids.forEach((i) => snaps.current.delete(i)); setPaused((all) => all.filter((x) => !ids.includes(x.v.id))); setVisits((all) => all.filter((x) => !ids.includes(x.id))); };

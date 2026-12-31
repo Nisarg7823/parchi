@@ -18,7 +18,8 @@ test("Back from a slip goes to the start, keeps the slip, and Continue or Forwar
   await byHand(page, "Asha Test", "Fever since Monday");
   await page.goBack(); await atStart(page);
   await expect(page.getByLabel("Patient's name")).toHaveValue("");                       // a clean start, not half of the last patient
-  await expect(page.getByText("Asha Test")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Continue/ })).toBeInViewport();
+  await page.waitForTimeout(200); await expect(page.getByRole("button", { name: /Continue/ })).toBeInViewport();
   await page.screenshot({ path: `tests/browser/.results/back-${info.project.name}.png` });
   await page.goForward(); await expect(page.getByText("Fever since Monday")).toBeVisible();
   await page.goBack(); await atStart(page);
