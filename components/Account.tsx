@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { usePathname } from "next/navigation";
 import { Modal } from "@/components/Drawer";
 import { Local, wipeDevice } from "@/lib/local";
+import { closePanel, ERASED, here, openPanel, swap as setPlace } from "@/lib/nav";
 import { setScope, legacy } from "@/lib/store";
 import { canKeepMine, label, Sync } from "@/lib/sync";
 import type { Visit } from "@/lib/types";
@@ -158,6 +159,7 @@ function Strip({ me, offline, demo, sync, onOut }: { me: Me; offline?: boolean; 
     setBusy(true); await post("/api/auth/sign-out"); await sync.stop(); await wipeDevice(); await post("/api/auth/showcase", { role: other }); location.replace("/");
   };
   const sendNow = async () => { setBusy(true); await sync.flush(); const n = (await sync.local.outbox()).length; setBusy(false); if (n) setAsk(n); else finish(); };
+  useEffect(() => { const p = here(), h = () => setPanel(here()?.panel === "clinic"); if (p?.panel) setPlace({ screen: p.screen, visit: p.visit }); addEventListener("popstate", h); return () => removeEventListener("popstate", h); }, []);
   return (
     <div className="acct noprint">
       <span>{me.name}{me.role === "assistant" ? " (assistant)" : ""}{offline ? " · no internet" : ""}</span>
@@ -166,9 +168,9 @@ function Strip({ me, offline, demo, sync, onOut }: { me: Me; offline?: boolean; 
       {ask > 0 && <Modal title="Some slips haven't been sent" onClose={() => setAsk(0)}><p>{ask} slip{ask > 1 ? "s haven't" : " hasn't"} reached the server yet. Signing out now would delete {ask > 1 ? "them" : "it"} from this device.</p><div className="actions"><button className="go" disabled={busy} onClick={sendNow}>Send now</button><button className="solidred" disabled={busy} onClick={finish}>Sign out and lose {ask > 1 ? "them" : "it"}</button><button className="link" onClick={() => setAsk(0)}>Cancel</button></div></Modal>}
       {me.role !== "assistant" && (atDesk ? <a className="deskl" href="/">Doctor&apos;s screen</a> : <a className="deskl" href="/desk">Front desk</a>)}
       {demo && <button onClick={swap} disabled={busy || offline}>Switch to {other}</button>}
-      {me.role === "owner" && <button onClick={() => setPanel(true)}>Clinic</button>}
+      {me.role === "owner" && <button onClick={() => { openPanel("clinic"); setPanel(true); }}>Clinic</button>}
       <button onClick={out} disabled={busy}>Sign out</button>
-      {panel && <ClinicPanel me={me} sync={sync} onClose={() => setPanel(false)} />}
+      {panel && <ClinicPanel me={me} sync={sync} onClose={() => { setPanel(false); closePanel(); }} />}
     </div>
   );
 }
@@ -231,7 +233,7 @@ function Erase({ sync }: { sync: Sync }) {
   const go = async () => {
     setBusy(true); const r = await post("/api/erase", { ids: ticked }); setBusy(false);
     if (!r.ok) return setMsg(r.status === 0 ? "No internet. Nothing was removed." : "That didn't work. Nothing was removed.");
-    await sync.local.erase(ticked); setMsg(`Removed ${r.j.erased} visit${r.j.erased === 1 ? "" : "s"}. This device is cleared too.`); setFound(null); setTicked([]); setTyped("");
+    await sync.local.erase(ticked); dispatchEvent(new CustomEvent(ERASED, { detail: ticked })); setMsg(`Removed ${r.j.erased} visit${r.j.erased === 1 ? "" : "s"}. This device is cleared too.`); setFound(null); setTicked([]); setTyped("");
   };
   return (
     <>

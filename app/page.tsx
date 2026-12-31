@@ -9,6 +9,7 @@ import { PaperList, PhotoButton, Trends } from "@/components/Papers";
 import { Slip } from "@/components/Slip";
 import { Waiting } from "@/components/Waiting";
 import { setWorking } from "@/lib/busy";
+import { closePanel, ERASED, here, openPanel, push, swap, type Place } from "@/lib/nav";
 import { confirmName, loadConfirmed, loadMedicines } from "@/lib/medicines";
 import { consentOf, deskLines, flushDone, markDone, patientOf, type DeskRow } from "@/lib/desk";
 import { Live, Speaks, Start, Talk, type Clip } from "@/components/Talk";
@@ -41,6 +42,9 @@ const WHY: Record<string, string> = {
   failed: "The AI didn't answer properly. Press Write to try again. Your words are safe.",
 };
 class Fail extends Error {}
+type MissedState = { state: "idle" | "busy" | "done" | "failed"; items: Missed[] };
+/** A visit as it was when the doctor left its screen, so Back, Forward and "Continue" bring all of it back, open warnings included. */
+type Left = { v: Visit; last?: Visit; byHand: boolean; missed: MissedState; screen: "start" | "visit" };
 /** Set by the page. Every AI call names its visit, waits for any consent still on the device to be sent, and is refused here, before the server, if the patient hasn't agreed. */
 const ai = { visit: () => "", before: async () => {}, allowed: () => true, used: (_n: number | null) => {} };
 const usedOf = (r: Response) => { const h = r.headers.get("x-ai-used"); ai.used(h === null ? null : Number(h)); };
@@ -74,15 +78,17 @@ function Desk() {
   const [head, setHead] = useState<Letterhead>(BLANK_HEAD);
   const [habits, setHabits] = useState<Record<string, Habit>>({});
   const [sets, setSets] = useState<MedSet[]>([]);
-  const [missed, setMissed] = useState<{ state: "idle" | "busy" | "done" | "failed"; items: Missed[] }>({ state: "idle", items: [] });
+  const [missed, setMissed] = useState<MissedState>({ state: "idle", items: [] });
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [active, setActive] = useState("");
-  const [panel, setPanel] = useState<"" | "history" | "letterhead" | "log">("");
+  const [panel, setPanel] = useState("");
+  const openP = (name: "history" | "letterhead" | "log") => { openPanel(name); setPanel(name); }, closeP = () => { setPanel(""); closePanel(); };
+  const [paused, setPaused] = useState<Left[]>([]), [held, setHeld] = useState(false); // slips left unfinished with Back or the logo
   const [rec, setRec] = useState<"off" | "on" | "paused">("off");
   const [level, setLevel] = useState(0);
   const [clips, setClips] = useState<Clip[]>([]);
-  const [undo, setUndo] = useState<{ msg: string; v: Visit; last?: Visit } | null>(null);
+  const [undo, setUndo] = useState<{ msg: string; v: Visit; last?: Visit; back?: Left } | null>(null);
   const [reading, setReading] = useState(false);
   const [paperNote, setPaperNote] = useState("");
   const [naming, setNaming] = useState(false);
@@ -114,15 +120,16 @@ function Desk() {
   useEffect(() => {
     const cur = load<Visit | null>("current", null);
     if (cur && !cur.approvedAt) { vr.current = cur; setV(cur); } // a finished slip is in Past visits; a new session starts blank
-    setLast(load("last", undefined) ?? undefined); if (sync) sync.local.recent().then(setVisits); else setVisits(load("visits", [])); setHead(load("head", BLANK_HEAD)); setHabits(load("habits", {})); setSets(load("sets", [])); setNormals(load("normals", NORMALS)); setSpoken(load<Spoken>("spoken", "unknown"));
+    setLast(load("last", undefined) ?? undefined); if (sync) sync.local.recent().then(setVisits); else setVisits(load("visits", [])); setHead(load("head", BLANK_HEAD)); setHabits(load("habits", {})); setSets(load("sets", [])); setNormals(load("normals", NORMALS)); setSpoken(load<Spoken>("spoken", "unknown")); setPaused(load<Left[]>("paused", []).filter((x) => x.v.id !== vr.current.id));
     setReady(true);
     fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => {});
   }, [sync]);
   useEffect(() => { if (ready) save("current", v); }, [v, ready]);
   useEffect(() => { if (ready) save("last", last ?? null); }, [last, ready]);
+  useEffect(() => { if (ready) save("paused", paused); }, [paused, ready]);
   // ---- clinic mode: drafts go to the server 5 seconds after the last change ----
   useEffect(() => { if (ready && sync) sync.touch(v); }, [v, ready, sync]);
-  useEffect(() => sync?.onReplaced((x) => { if (x.id === vr.current.id) fresh(x); setVisits((all) => [x, ...all.filter((y) => y.id !== x.id)]); }), [sync]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => sync?.onReplaced((x) => { if (x.id === vr.current.id) fresh(x); snaps.current.delete(x.id); setPaused((all) => all.flatMap((y) => (y.v.id !== x.id ? [y] : x.approvedAt ? [] : [{ ...y, v: x }]))); setVisits((all) => [x, ...all.filter((y) => y.id !== x.id)]); }), [sync]); // eslint-disable-line react-hooks/exhaustive-deps
   // ---- clinic mode: letterhead, habits and sets follow the doctor to any device. The server copy is read first, so a blank device never overwrites it. ----
   useEffect(() => {
     if (!ready || !sync) return; let live = true;
@@ -353,7 +360,38 @@ function Desk() {
   const sample = (i: number) => { const s = SAMPLES[i]; fresh({ ...blankVisit(), transcript: s.text, patient: { ...blankVisit().patient, ...s.patient } }, s.last ? SAMPLE_LAST() : undefined); write(); };
   /** Go to exactly the thing that is wrong: its own button, or the box for a blank. */
   /** The logo goes home: a finished or empty visit just resets; one in progress can be brought back with Undo. */
-  const home = () => { if (working) return; setPanel(""); if (!v.approvedAt && !empty) undoable("Went back to the start"); fresh(); };
+  const home = () => { if (working) return; setPanel(""); leave(); fresh(); };
+
+  // ---- the browser's Back and Forward ----
+  const snaps = useRef(new Map<string, Left>());
+  /** Remember this visit before another screen takes its place. Unfinished, it also waits on the start screen, and its draft goes to the server now. */
+  const leave = () => {
+    const x = vr.current, l: Left = { v: x, last: lr.current, byHand, missed, screen };
+    snaps.current.set(x.id, l); void sync?.commit();
+    if (!x.approvedAt && (!empty || x.transcript.trim() || x.patient.name.trim())) setPaused((all) => [l, ...all.filter((y) => y.v.id !== x.id)].slice(0, 10));
+  };
+  const bring = (l: Left) => {
+    fresh(l.v, l.last); setByHand(l.byHand); recover(l.v.id);
+    setMissed(l.missed.state === "busy" ? { ...l.missed, state: "failed" } : l.missed); // that check was stopped when they left, so it says it didn't run
+  };
+  const arrive = (p?: Place) => {
+    const same = !!p && p.visit === v.id && p.screen === screen;
+    if (!same && working) { const d = placeN.current - (p?.n ?? 0); setHeld(true); if (d) history.go(d); return; } // never leave a recording or a slip being written
+    placeN.current = p?.n ?? 0; setPanel(p?.panel || "");
+    if (same) return;
+    leave();
+    const l = p?.visit ? snaps.current.get(p.visit) ?? paused.find((x) => x.v.id === p.visit) : undefined, done = visits.find((x) => x.id === p?.visit && x.approvedAt);
+    if (p?.screen === "visit" && (l || done)) bring(l && !(l.v.approvedAt && done) ? l : { v: done!, last: l?.last, byHand: false, missed: { state: "idle", items: [] }, screen: "visit" });
+    else if (p?.screen === "start" && l?.screen === "start" && p.visit !== v.id) bring(l);
+    else { const b = blankVisit(); fresh(b); swap({ screen: "start", visit: b.id }); setPanel(""); } // the start this visit began from is a clean start now, not half of the same patient
+  };
+  const placeN = useRef(0), arriveNow = useRef(arrive); arriveNow.current = arrive;
+  useEffect(() => { const h = (e: PopStateEvent) => arriveNow.current(e.state?.parchi); addEventListener("popstate", h); return () => removeEventListener("popstate", h); }, []);
+  useEffect(() => { if (!held) return; const t = setTimeout(() => setHeld(false), 5000); return () => clearTimeout(t); }, [held]);
+  useEffect(() => {
+    const h = (e: Event) => { const ids = (e as CustomEvent<string[]>).detail; ids.forEach((i) => snaps.current.delete(i)); setPaused((all) => all.filter((x) => !ids.includes(x.v.id))); setVisits((all) => all.filter((x) => !ids.includes(x.id))); };
+    addEventListener(ERASED, h); return () => removeEventListener(ERASED, h);
+  }, []);
   const jump = (f: Flag) => {
     setTab("slip"); setActive(f.target);
     setTimeout(() => {
@@ -426,29 +464,45 @@ function Desk() {
   const text = (t: string) => update((x) => ({ ...x, transcript: t }));
   const stage = rec !== "off" ? "live" : !empty || byHand || busy || (note && v.transcript.trim()) ? "note" : "start";
 
+  // One step in the history for each visit, and one for the start screen. Recording, writing and the finished slip are the same step.
+  const screen: "start" | "visit" = v.approvedAt || stage !== "start" ? "visit" : "start";
+  const first = useRef(true);
+  useEffect(() => {
+    if (!ready) return;
+    const h = here(), to = { screen, visit: v.id };
+    if (first.current || !h) swap(to);
+    else if (h.visit !== v.id || h.screen !== screen) {
+      if (h.panel || (h.screen === "start" && screen === "start") || (h.visit === v.id && screen === "start")) swap(to); else push(to);
+    }
+    first.current = false; placeN.current = here()?.n ?? 0;
+    setPaused((all) => (all.some((x) => x.v.id === v.id) ? all.filter((x) => x.v.id !== v.id) : all));
+  }, [ready, screen, v.id]);
+
   if (!ready) return null;
   return (
     <>
       <header className="top noprint">
         <button className="mark" aria-label="Parchi, home" onClick={home}>Parchi</button>
         <nav>
-          <button onClick={() => setPanel("history")}>Past visits</button>
-          <button onClick={() => setPanel("letterhead")}>Letterhead</button>
+          <button onClick={() => openP("history")}>Past visits</button>
+          <button onClick={() => openP("letterhead")}>Letterhead</button>
           {sync && v.consent?.answer === "yes" && !v.approvedAt && (sureWithdraw ? <><button className="danger" onClick={withdraw}>Yes, stop and clear the words</button><button onClick={() => setSureWithdraw(false)}>Cancel</button></> : <button onClick={() => setSureWithdraw(true)}>Patient changed their mind</button>)}
-          {!v.approvedAt && !empty && <button className="newp" disabled={working} onClick={() => { undoable("Started a new patient"); fresh(); }}>New patient</button>}
+          {!v.approvedAt && !empty && <button className="newp" disabled={working} onClick={() => { undoable("Started a new patient"); leave(); setPaused((all) => all.filter((x) => x.v.id !== v.id)); fresh(); }}>New patient</button>}
         </nav>
       </header>
       {sync && used >= 0.8 && <div className={"banner noprint " + (used >= 1 ? "limit" : "")} role="status">{used >= 1 ? WHY.daily_limit : "80% of today's AI limit is used."}</div>}
       <datalist id="ingredients">{choices}</datalist>
-      {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
-      {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={() => setPanel("")} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) undoable("Opened a past visit"); fresh(x); setPanel(""); sync?.event("opened", x.id); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); setPanel(""); fresh(); }} />}
-      {panel === "log" && <VisitLog id={v.id} onClose={() => setPanel("")} />}
-      {panel === "letterhead" && <LetterheadForm head={head} onClose={() => setPanel("")} onSave={(h) => { setHead(h); save("head", h); setPanel(""); }} />}
+      {undo && <div className="toast noprint" role="status"><span>{undo.msg}</span><button onClick={() => { const u = undo; setUndo(null); if (u.back) return setPaused((all) => [u.back!, ...all]); run.current++; setBusy(""); lr.current = u.last; setLast(u.last); update(() => u.v); recover(u.v.id); }}>Undo</button></div>}
+      {held && working && <div className="toast noprint" role="status"><span>{rec !== "off" ? "Still recording. Finish it first, then go back." : "Let the slip finish first, then go back."}</span></div>}
+      {panel === "history" && <History visits={visits} find={sync ? (q, page) => sync.search(q, page).then((r) => (r ? { visits: r.visits.map((x) => x.visit), more: r.more } : null)) : undefined} onClose={closeP} onOpen={(x) => { if (working) return; if (!v.approvedAt && !empty) leave(); setPanel(""); if (x.id === v.id) swap({ screen, visit: v.id }); fresh(x); sync?.event("opened", x.id); }} onWipe={() => { forgetAll(); setVisits([]); setHabits({}); setSets([]); snaps.current.clear(); setPaused([]); setPanel(""); fresh(); }} />}
+      {panel === "log" && <VisitLog id={v.id} onClose={closeP} />}
+      {panel === "letterhead" && <LetterheadForm head={head} onClose={closeP} onSave={(h) => { setHead(h); save("head", h); closeP(); }} />}
 
       {v.approvedAt ? (
-        <Slip onEvent={sync ? (a) => sync.event(a, v.id) : undefined} onHistory={sync ? () => setPanel("log") : undefined} v={v} head={head} note={note} onLetterhead={() => setPanel("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
+        <Slip onEvent={sync ? (a) => sync.event(a, v.id) : undefined} onHistory={sync ? () => openP("log") : undefined} v={v} head={head} note={note} onLetterhead={() => openP("letterhead")} onEdit={() => update((x) => ({ ...x, approvedAt: undefined, editing: true }))} onNext={() => fresh()} translate={(lines, lang) => call<{ lines: string[] }>("/api/translate", { lines, lang }).then((r) => r.lines)} />
       ) : stage === "start" ? (
         <>
+        {paused.length > 0 && <section className="waiting noprint" aria-label="Not finished"><h2>Not finished</h2><ul>{paused.map((l) => <li key={l.v.id}><span className="dwho"><span className="nm"><b>{l.v.patient.name || "No name yet"}</b>{l.v.patient.age && `, ${l.v.patient.age}`}</span></span><button className="link" onClick={() => { setPaused((all) => all.filter((x) => x !== l)); setUndo({ msg: `Removed ${l.v.patient.name || "the slip"}`, v: l.v, back: l }); }}>Remove</button><button className="go" onClick={() => { leave(); bring(l); }}>Continue</button></li>)}</ul></section>}
         {sync && me && me.role !== "assistant" && <Waiting me={me.id} onCall={callIn} />}
         <Start speaks={speaks} photo={photoBtn} papers={papers} transcript={v.transcript} note={note} health={health} patient={patientStrip} onText={text} onStart={start} onWrite={() => write()} onUpload={upload} onSample={sample} onHand={() => setByHand(true)} consent={sync ? { state: v.consent?.answer ?? "unknown", minor: isMinor(v.patient.age), onYes: (by, g) => answer("yes", by, g), onNo: () => answer("no"), onReset: () => update((x) => ({ ...x, consent: undefined })) } : undefined} />
         </>
